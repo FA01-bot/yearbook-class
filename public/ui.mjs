@@ -503,12 +503,15 @@ function viewer() {
     '<div id="stage">' +
     (pin !== null && pin !== at ? img(pin, "p") : "") +
     img(at, "p") +
-    "</div><p>" +
-    (pin !== null ? "參考圖 " + escape(names[pin]) + " ｜ " : "") +
+    '</div><div class="caption">' +
+    (pin !== null && at !== pin
+      ? "<span>參考圖 " + escape(names[pin]) + "</span>"
+      : "") +
+    "<b>" +
     escape(names[at]) +
-    " · " +
+    '</b><span class="state">' +
     (label[row[at]] || "待選") +
-    '</p><div id="choices" class="trio">' +
+    '</span></div><div id="choices" class="trio">' +
     btn("no", icon("M6 6l12 12M18 6 6 18") + "淘汰") +
     btn(
       "later",
@@ -533,7 +536,11 @@ function viewer() {
       pin === null ? "" : "on",
     ) +
     (review ? btn("return", "結束檢查") : "") +
-    "</div><small>左滑淘汰，右滑喜歡，點圖放大。固定比較時只投新圖。</small>" +
+    "</div><small>" +
+    (pin !== null
+      ? "固定比較中，請投新圖。點圖放大"
+      : "左滑淘汰　·　右滑喜歡　·　點圖放大") +
+    "</small>" +
     (later.length === 1 && !blank.length
       ? "<p>只剩這一張，請選喜歡或淘汰才能完成。</p>"
       : "") +
@@ -672,8 +679,8 @@ function render() {
     (historyIndex >= 0 ? btn("live", "返回投票") : "");
 }
 
-function vote(value, offset = 0) {
-  if (!r || !$("stage") || historyIndex >= 0) return;
+function vote(value, offset = null) {
+  if (!r || !$("stage") || historyIndex >= 0 || drag) return;
   const preview = $("stage").lastElementChild;
   if (value !== "back" && !preview.naturalWidth)
     return msg("圖片尚未載入，請稍後再投票。");
@@ -685,8 +692,10 @@ function vote(value, offset = 0) {
       (k) => k !== i && (!r.votes[s][k] || r.votes[s][k] === "later"),
     );
     if (other != null) {
+      const slide = launch(value, preview, null);
       at = other;
       render();
+      slide?.();
     } else msg("請選喜歡或淘汰，才能完成。");
     return;
   }
@@ -856,155 +865,366 @@ document.onkeydown = (e) => {
   }
 };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-let flight, arrival;
-function launch(value, image, offset) {
-  if (!image || reduced.matches) return;
+const threshold = 65;
+let flight, arrival, drag;
+const tilt = (x, y = 0, a = 0, k = 1) =>
+  "translateX(" +
+  x +
+  "px) translateY(" +
+  y +
+  "px) rotate(" +
+  a +
+  "deg) scale(" +
+  k +
+  ")";
+const tint = { yes: "#097757", no: "#bc493a", later: "#996219" };
+const signOf = (v) => (v === "no" ? -1 : v === "yes" ? 1 : 0);
+function stamp(value) {
+  const b = document.createElement("b");
+  b.className = "stamp";
+  b.setAttribute("aria-hidden", "true");
+  b.style.color = tint[value];
+  b.style.setProperty("--angle", value === "no" ? "9deg" : "-9deg");
+  b.style[value === "no" ? "right" : "left"] = "7%";
+  b.textContent = label[value];
+  return b;
+}
+function play(el, frames, duration, easing = "linear", delay = 0) {
+  return el.animate(frames, { duration, easing, delay, fill: "backwards" });
+}
+function bounce(next, start) {
+  arrival?.cancel();
+  arrival = play(
+    next,
+    [
+      { transform: start },
+      { transform: tilt(0, -2, 0, 1.005), offset: 0.72 },
+      { transform: tilt(0) },
+    ],
+    365,
+    "cubic-bezier(.2,.78,.27,1)",
+  );
+}
+function celebrate(button) {
+  const box = button.getBoundingClientRect();
+  const sparks = document.createElement("div");
+  sparks.className = "sparks";
+  sparks.setAttribute("aria-hidden", "true");
+  sparks.style.left = box.left + box.width * 0.5 + "px";
+  sparks.style.top = box.top + 6 + "px";
+  document.body.append(sparks);
+  for (let j = 0; j < 7; j++) {
+    const star = document.createElement("i");
+    star.textContent = j % 2 ? "♥" : "✦";
+    star.style.color = ["#ffc44c", "#48bd92", "#f4a54d", "#149f78"][j % 4];
+    sparks.append(star);
+    const dx = (j - 3) * 16,
+      dy = -86 + 4 * (j - 3) ** 2 - (j % 2) * 10;
+    play(
+      star,
+      [
+        { transform: tilt(0, 0, 0, 0.25), opacity: 0 },
+        { opacity: 1, offset: 0.18 },
+        {
+          transform: tilt(dx * 0.8, dy * 0.83, dx * 0.6, 1),
+          offset: 0.65,
+          opacity: 0.94,
+        },
+        { transform: tilt(dx, dy, dx, 0.55), opacity: 0 },
+      ],
+      500,
+      "ease-out",
+      (j % 3) * 26,
+    );
+  }
+  setTimeout(() => sparks.remove(), 600);
+}
+function launch(value, image, gesture) {
+  if (!image || reduced.matches || !image.animate) return;
+  if (!gesture) arrival?.cancel();
   const rect = image.getBoundingClientRect();
-  const tint = {
-    yes: "#08765b",
-    no: "#c44035",
-    later: "#97610f",
-    back: "#23689a",
-  }[value];
-  const direction = value === "no" ? -1 : value === "yes" ? 1 : 0;
+  const dir = signOf(value);
+  const previous = r.votes[s][r.trail[s].at(-1)];
+  const from = gesture || { x: 0, y: 0, a: 0, speed: 0 };
+  const start = tilt(from.x, from.y, from.a);
   return () => {
     if (image.isConnected) return;
+    const next = $("stage")?.lastElementChild;
     flight?.remove();
     const el = document.createElement("div");
     flight = el;
     el.className = "flight";
     el.setAttribute("aria-hidden", "true");
-    const tag = document.createElement("b");
-    tag.textContent = label[value] || "回上張";
-    tag.style.color = tint;
-    tag.style[direction === -1 ? "right" : "left"] = "7%";
-    const clone = image.cloneNode();
-    clone.style.cssText = "width:100%;height:100%;transform:none";
-    el.append(clone, tag);
     Object.assign(el.style, {
       left: rect.left + "px",
       top: rect.top + "px",
       width: rect.width + "px",
       height: rect.height + "px",
     });
+    image.style.cssText = "width:100%;height:100%;transform:none";
+    el.append(image);
     document.body.append(el);
-    const dist = direction * (rect.width + innerWidth) * 0.54;
-    const frames = direction
-      ? [
-          {
-            transform:
-              "translateX(" + offset + "px) rotate(" + offset * 0.035 + "deg)",
-            opacity: 1,
-          },
-          {
-            transform:
-              "translate(" +
-              dist * 0.28 +
-              "px," +
-              (direction < 0 ? 8 : -32) +
-              "px) rotate(" +
-              direction * 10 +
-              "deg)",
-            offset: 0.42,
-            opacity: 1,
-          },
-          {
-            transform:
-              "translate(" +
-              dist +
-              "px," +
-              (direction < 0
-                ? Math.max(rect.height * 0.78, 180)
-                : -rect.height * 0.46) +
-              "px) rotate(" +
-              direction * 32 +
-              "deg)",
-            opacity: 0,
-          },
-        ]
-      : [
-          { transform: "none", opacity: 1 },
-          {
-            transform:
-              value === "back"
-                ? "translateY(55px) scale(.9)"
-                : "translateY(-110px) scale(.78)",
-            opacity: 0,
-          },
-        ];
-    const anim = el.animate(frames, {
-      duration: direction ? 405 : 295,
-      easing: "cubic-bezier(.24,.54,.54,1)",
-      fill: "forwards",
-    });
-    anim.onfinish = () => el.remove();
-    const next = $("stage")?.lastElementChild;
-    if (next) {
-      arrival?.cancel();
-      arrival = next.animate(
+    const w = rect.width,
+      h = rect.height;
+    const button = document.querySelector('[data-key="' + value + '"]');
+    if (button) {
+      play(
+        button,
         [
-          {
-            transform:
-              value === "back"
-                ? "translateX(-18%) rotate(-6deg)"
-                : "translateY(18px) scale(.94)",
-            opacity: 0.26,
-          },
-          { transform: "none", opacity: 1 },
+          { scale: "1" },
+          { scale: ".93", offset: 0.27 },
+          { scale: "1.035", offset: 0.64 },
+          { scale: "1" },
         ],
-        { duration: 350, easing: "cubic-bezier(.2,.75,.22,1)" },
+        280,
+        "ease-out",
+      );
+      if (value === "yes") celebrate(button);
+    }
+    if (value !== "back") {
+      const badge = stamp(value);
+      el.append(badge);
+      if (!gesture)
+        play(
+          badge,
+          [
+            { scale: "1.48", opacity: 0 },
+            { scale: ".92", opacity: 1, offset: 0.57 },
+            { scale: "1" },
+          ],
+          155,
+          "ease-out",
+        );
+    }
+    let anim;
+    if (dir) {
+      // A button toss winds up first. A drag continues from the hand's release point.
+      const travel = dir * (w * 0.85 + Math.min(165, innerWidth * 0.18));
+      const delay = gesture ? 0 : 90;
+      const duration = gesture ? Math.max(255, 415 - from.speed * 78) : 435;
+      const x0 = gesture ? from.x : -dir * Math.min(9, w * 0.018);
+      const y0 = gesture ? from.y : -6;
+      const a0 = gesture ? from.a : -dir * 1.8;
+      const lift = Math.min(50, h * 0.13);
+      const frames = [];
+      if (delay)
+        frames.push({
+          transform: start,
+          opacity: 1,
+          offset: 0,
+          easing: "ease-out",
+        });
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24;
+        const v = gesture ? Math.min(1.6, 0.85 + from.speed * 0.32) : 0.38;
+        const x = x0 + (travel - x0) * t * (v + (1 - v) * t);
+        const y =
+          y0 -
+          lift * t +
+          (dir < 0
+            ? Math.max(170, h * 0.86) * t * t
+            : -Math.min(185, h * 0.48) * t * (2 - t));
+        const a = a0 + dir * (dir < 0 ? 34 : 22) * t * (0.64 + 0.36 * t);
+        frames.push({
+          transform: tilt(x, y, a, 1 - 0.09 * t * t),
+          opacity: Math.min(1, (1 - t) * 2.5),
+          offset: (delay + duration * t) / (delay + duration),
+        });
+      }
+      anim = play(el, frames, delay + duration);
+    } else if (value === "later") {
+      anim = play(
+        el,
+        [
+          { transform: start, opacity: 1 },
+          { transform: tilt(0, 6, 1, 0.99), offset: 0.15, opacity: 1 },
+          {
+            transform: tilt(0, -h * 0.21, -3, 0.91),
+            offset: 0.6,
+            opacity: 0.98,
+          },
+          { transform: tilt(0, -h * 0.12, -2, 0.78), opacity: 0 },
+        ],
+        435,
+        "ease-in-out",
+      );
+    } else {
+      anim = play(
+        el,
+        [
+          { transform: start, opacity: 1 },
+          { transform: tilt(0, 18, 0, 0.91), opacity: 0 },
+        ],
+        260,
+        "ease-out",
       );
     }
+    anim.onfinish = () => {
+      el.remove();
+      if (flight === el) flight = null;
+    };
+    if (!next) return;
+    if (value === "back") {
+      const side = signOf(previous);
+      const stage = $("stage");
+      const parent = stage.getBoundingClientRect();
+      Object.assign(el.style, {
+        position: "absolute",
+        left: rect.left - parent.left + "px",
+        top: rect.top - parent.top + "px",
+        zIndex: "-1",
+      });
+      image.remove();
+      el.style.background =
+        'var(--pale) center/contain no-repeat url("' + image.src + '")';
+      stage.prepend(el);
+      arrival = play(
+        next,
+        [
+          {
+            transform: tilt(
+              side * w * 0.83,
+              side < 0 ? h * 0.44 : -h * 0.28,
+              side * 17,
+              0.9,
+            ),
+            opacity: 0,
+          },
+          { opacity: 1, offset: 0.28 },
+          { transform: tilt(-side * 7, 0, -side, 1.006), offset: 0.75 },
+          { transform: tilt(0) },
+        ],
+        420,
+        "cubic-bezier(.15,.76,.31,1)",
+      );
+    } else bounce(next, from.peek || tilt(0, 13, 0, 0.948));
   };
 }
-let touch;
-function release() {
-  if (!touch) return;
-  touch.image.style.transform = "";
-  touch = null;
-}
-app.ontouchstart = (e) => {
-  release();
-  if (e.target === $("stage")?.lastElementChild && e.touches.length === 1) {
-    const { clientX: x, clientY: y } = e.touches[0];
-    touch = { x, y, image: e.target };
-  }
-};
-app.ontouchmove = (e) => {
-  if (!touch) return;
-  if (e.touches.length !== 1) return release();
-  const dx = e.touches[0].clientX - touch.x,
-    dy = e.touches[0].clientY - touch.y;
-  if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) return release();
-  if (!reduced.matches && Math.abs(dx) > 8) {
-    arrival?.cancel();
-    touch.image.style.transform =
-      "translateX(" + dx * 0.72 + "px) rotate(" + dx * 0.025 + "deg)";
-  }
-};
-app.ontouchend = (e) => {
-  if (!touch) return;
-  const dx = e.changedTouches[0].clientX - touch.x,
-    dy = e.changedTouches[0].clientY - touch.y;
-  const image = touch.image;
-  release();
+function endDrag(cancelled) {
+  const d = drag;
+  if (!d) return;
+  drag = null;
+  const { image, dx, dy } = d;
+  const commit =
+    !cancelled && Math.abs(dx) > threshold && Math.abs(dx) > 2 * Math.abs(dy);
+  d.under?.remove();
+  d.badge?.remove();
+  image.style.transform = "";
+  image.classList.remove("lifted");
   if (!image.isConnected) return;
-  if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
-    if (e.cancelable) e.preventDefault();
-    vote(dx > 0 ? "yes" : "no", dx * 0.72);
-  } else if (!reduced.matches && Math.abs(dx) > 8)
-    image.animate(
-      [
-        {
-          transform:
-            "translateX(" + dx * 0.72 + "px) rotate(" + dx * 0.025 + "deg)",
-        },
-        { transform: "none" },
-      ],
-      { duration: 180 },
-    );
+  if (d.moved) {
+    const suppress = (e) => {
+      if (e.target === image) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    app.addEventListener("click", suppress, true);
+    setTimeout(() => app.removeEventListener("click", suppress, true), 240);
+  }
+  if (commit) vote(dx > 0 ? "yes" : "no", d);
+  if (image.isConnected && d.moved && !reduced.matches)
+    bounce(image, tilt(d.x, d.y, d.a));
+}
+app.addEventListener("dragstart", (e) => {
+  if (e.target.closest("#stage")) e.preventDefault();
+});
+app.onpointerdown = (e) => {
+  if (!e.isPrimary) {
+    endDrag(true);
+    return;
+  }
+  if (
+    e.button !== 0 ||
+    e.target !== $("stage")?.lastElementChild ||
+    !e.target.naturalWidth
+  )
+    return;
+  const image = e.target;
+  if (drag) endDrag(true);
+  drag = {
+    id: e.pointerId,
+    image,
+    sx: e.clientX,
+    sy: e.clientY,
+    dx: 0,
+    dy: 0,
+    speed: 0,
+    time: e.timeStamp,
+  };
+  image.setPointerCapture(e.pointerId);
 };
-app.ontouchcancel = release;
+app.onpointermove = (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag,
+    dx = e.clientX - d.sx,
+    dy = e.clientY - d.sy;
+  if (!d.moved && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 9)
+    return endDrag(true);
+  d.speed = Math.min(
+    3,
+    Math.abs(dx - d.dx) / Math.max(8, e.timeStamp - d.time),
+  );
+  Object.assign(d, { dx, dy, time: e.timeStamp });
+  if (!d.moved && Math.abs(dx) < 7) return;
+  d.moved = true;
+  if (reduced.matches) return;
+  const image = d.image;
+  if (!d.under) {
+    arrival?.cancel();
+    const next =
+      r.pool.find((i) => i !== at && !r.votes[s][i]) ??
+      r.pool.find((i) => i !== at && r.votes[s][i] === "later");
+    const under = document.createElement("div");
+    d.under = under;
+    under.className = "under";
+    under.setAttribute("aria-hidden", "true");
+    if (next != null) under.style.backgroundImage = "url(" + url(next) + ")";
+    Object.assign(under.style, {
+      width: image.offsetWidth + "px",
+      height: image.offsetHeight + "px",
+      left: image.offsetLeft + "px",
+      top: image.offsetTop + "px",
+    });
+    image.parentNode.prepend(under);
+    image.classList.add("lifted");
+  }
+  const amount = Math.min(1, Math.abs(dx) / threshold);
+  d.x = dx * 0.9;
+  d.y = Math.max(-32, Math.min(32, dy * 0.32)) - amount * 4;
+  d.a = Math.max(-13, Math.min(13, dx * 0.047));
+  image.style.transform = tilt(d.x, d.y, d.a);
+  d.peek = tilt(0, 12 - amount * 6, 0, 0.93 + 0.046 * amount);
+  d.under.style.transform = d.peek;
+  const value = dx > 0 ? "yes" : "no";
+  if (d.value !== value) {
+    d.badge?.remove();
+    d.badge = stamp(value);
+    d.value = value;
+    d.badge.classList.add("dragStamp");
+    image.parentNode.prepend(d.badge);
+  }
+  Object.assign(d.badge.style, {
+    left: image.offsetLeft + (dx > 0 ? 0.07 : 0.93) * image.offsetWidth + "px",
+    right: "auto",
+    top: image.offsetTop + image.offsetHeight * 0.12 + "px",
+    opacity: amount,
+    transform:
+      tilt(d.x, d.y, d.a) +
+      " translateX(" +
+      (dx > 0 ? 0 : -100) +
+      "%) rotate(var(--angle)) scale(" +
+      (0.72 + 0.28 * amount) +
+      ")",
+  });
+};
+app.onpointerup = (e) => {
+  if (drag?.id === e.pointerId) endDrag(false);
+};
+app.onpointercancel = app.onlostpointercapture = (e) => {
+  if (drag?.id === e.pointerId) endDrag(true);
+};
+window.addEventListener("blur", () => endDrag(true));
 
 app.addEventListener(
   "error",

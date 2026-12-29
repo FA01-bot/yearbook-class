@@ -366,7 +366,7 @@ img {
   border-radius: 16px;
   touch-action: pan-y pinch-zoom;
 }
-#stage img:not(:last-child) {
+#stage > img:not(:last-child) {
   outline: 2px solid #d6a33c;
   outline-offset: -2px;
 }
@@ -374,10 +374,11 @@ img {
   position: fixed;
   pointer-events: none;
   z-index: 9;
-  transform-origin: 50% 80%;
-  filter: drop-shadow(0 12px 12px #0b2b2330);
+  transform-origin: center;
+  border-radius: 16px;
+  box-shadow: 0 16px 34px #0b2b2333;
 }
-.flight b {
+.stamp {
   position: absolute;
   top: 12%;
   font-size: clamp(20px, 3vw, 34px);
@@ -386,7 +387,10 @@ img {
   border: 3px solid;
   border-radius: 12px;
   background: #fffdf5f5;
-  transform: rotate(-7deg);
+  transform: rotate(var(--angle));
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 3px 12px #1434271c;
 }
 .viewer > p {
   font-size: 14px;
@@ -641,15 +645,15 @@ dialog::backdrop {
   #stage img {
     height: clamp(214px, 44svh, 88vw);
   }
-  #stage:has(img + img),
-  #large:has(img + img) {
+  #stage:has(> img + img),
+  #large:has(> div + div) {
     grid-template-columns: 1fr;
     gap: 7px;
   }
-  #stage:has(img + img) img {
+  #stage:has(> img + img) img {
     height: 22svh;
   }
-  #large:has(img + img) img {
+  #large:has(> div + div) img {
     height: 34svh;
   }
   #choices {
@@ -709,5 +713,417 @@ dialog::backdrop {
 @media (max-width: 520px) {
   .winners {
     grid-template-columns: 1fr;
+  }
+}
+
+#stage img {
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+.viewer:has(.lifted) {
+  overflow: visible;
+}
+#stage .lifted {
+  z-index: 3;
+  position: relative;
+  box-shadow: 0 14px 28px #0d292634;
+  cursor: grabbing;
+}
+.under {
+  position: absolute;
+  pointer-events: none;
+  background: var(--pale) center/contain no-repeat;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  opacity: 0.88;
+  z-index: -1;
+}
+.dragStamp {
+  z-index: 4;
+}
+.sparks {
+  position: fixed;
+  z-index: 11;
+  pointer-events: none;
+}
+.sparks i {
+  position: absolute;
+  left: -8px;
+  top: -10px;
+  font: 700 18px/1 system-ui;
+  opacity: 0;
+  text-shadow: 0 1px 3px #ffffff66;
+}
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+  margin: 10px 0 13px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.caption b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.caption .state {
+  flex: none;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 18px;
+  background: var(--pale);
+}
+#large > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#large:has(.big) {
+  display: block;
+}
+#large:has(.big) > div:not(:has(.big)) {
+  display: none;
+}
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+@media (max-width: 650px) {
+  main {
+    padding: 0 12px 20px;
+  }
+  #app:has(> .viewer) > .viewer {
+    margin: 12px -7px 0;
+    padding: 0 5px 14px;
+    border-radius: 21px;
+  }
+  .viewer #finder {
+    padding: 0 10px;
+  }
+  .viewer #finder summary {
+    display: list-item;
+    min-height: 44px;
+    padding: 11px 0;
+  }
+  .viewer #finder .row {
+    gap: 6px;
+  }
+  .viewer #finder select {
+    font-size: 16px;
+  }
+  .viewer #finder #scope {
+    flex: 0.7;
+  }
+  .viewer #stage img {
+    height: clamp(
+      175px,
+      calc(
+        100svh - 405px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+      ),
+      85vw
+    );
+    border-radius: 13px;
+  }
+  .viewer #stage:has(> img + img) img {
+    height: clamp(
+      95px,
+      calc(
+        50svh - 222px - env(safe-area-inset-bottom) * 0.5 -
+          env(safe-area-inset-top) * 0.5
+      ),
+      65vw
+    );
+  }
+  .viewer .caption {
+    font-size: 14px;
+    padding: 0 6px;
+    min-height: 29px;
+    gap: 6px;
+    margin: 8px 0 12px;
+  }
+  #choices {
+    gap: 8px;
+    padding: 0 4px;
+    grid-template-columns: 1fr 1.15fr 1fr;
+  }
+  #choices button {
+    min-height: clamp(48px, 7svh, 62px);
+    font-size: clamp(14px, 4vw, 17px);
+    border-radius: 16px;
+  }
+  .viewer > .row {
+    gap: 3px;
+    justify-content: space-evenly;
+    margin: 6px 0;
+  }
+  .viewer > .row button {
+    padding: 6px 4px;
+    font-size: 14px;
+  }
+  .viewer > small {
+    font-size: 13px;
+  }
+  .viewer > .row button svg {
+    height: 17px;
+    width: 17px;
+  }
+  .round button {
+    min-height: 42px;
+  }
+  .grid article {
+    display: flex;
+    flex-direction: column;
+  }
+  .grid article img {
+    margin-bottom: 3px;
+  }
+  .grid article div {
+    margin: 4px 0 7px;
+    overflow-wrap: anywhere;
+  }
+  .grid article button,
+  .grid article small {
+    margin-top: auto;
+  }
+  .grid article:has(button) small:empty {
+    display: none;
+  }
+  .ranked small {
+    margin: 0;
+    flex-wrap: wrap;
+  }
+  nav {
+    position: sticky;
+    bottom: max(6px, env(safe-area-inset-bottom));
+    gap: 6px;
+    justify-content: space-evenly;
+  }
+  nav button {
+    padding: 6px;
+  }
+  dialog {
+    padding: 8px;
+    max-width: 100%;
+    max-height: 94svh;
+  }
+  #large:has(> div + div) {
+    gap: 12px;
+  }
+  #large:has(> div + div) img:not(.big) {
+    height: 31svh;
+  }
+  #large:has(> div:nth-child(3)) img:not(.big) {
+    height: 21svh;
+  }
+  #lookup input {
+    width: 100%;
+    min-width: 0;
+  }
+  .hero > button {
+    margin-right: 0;
+    width: 100%;
+  }
+}
+@media (max-width: 360px), (max-width: 650px) and (max-height: 700px) {
+  main:has(.viewer) header {
+    padding: 3px 0;
+    margin-bottom: 6px;
+  }
+  .viewer .caption {
+    font-size: 12px;
+    margin: 4px 0 8px;
+  }
+  .viewer > .row {
+    margin: 3px 0;
+  }
+  .viewer > .row button {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .viewer > small {
+    font-size: 12px;
+  }
+  #choices {
+    gap: 5px;
+    padding: 0 1px;
+  }
+  #choices button {
+    border-radius: 13px;
+  }
+  #choices button svg {
+    width: 16px;
+    height: 16px;
+  }
+  #app:has(.viewer) .row.round {
+    margin-bottom: 2px;
+  }
+  .round h2 {
+    font-size: 19px;
+  }
+  .counts b,
+  #classCount {
+    font-size: 13px;
+  }
+  .banner {
+    padding: 14px 12px 24px;
+  }
+  .banner small {
+    letter-spacing: 0;
+    font-size: 11px;
+  }
+  .plane {
+    left: 63%;
+    width: 18%;
+  }
+  nav b {
+    width: 100%;
+    text-align: center;
+  }
+  .hero .seats {
+    gap: 6px;
+  }
+  .ranked small {
+    font-size: 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 500px) {
+  main:has(.viewer) {
+    padding: 0 12px 6px;
+  }
+  main:has(.viewer) {
+    position: relative;
+  }
+  main:has(.viewer) header {
+    position: absolute;
+    right: 12px;
+    top: 0;
+    height: 39px;
+    border: none;
+    margin: 0;
+    padding: 0;
+  }
+  main:has(.viewer) #home {
+    display: none;
+  }
+  main:has(.viewer) #status {
+    font-size: 11px;
+  }
+  #app:has(.viewer) > .counts {
+    padding-right: 110px;
+    gap: 4px;
+  }
+  @media (max-width: 600px) {
+    #app:has(.viewer) #classCount {
+      display: none;
+    }
+  }
+
+  #app:has(.viewer) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 14px;
+    align-items: center;
+  }
+  #app:has(.viewer) > .round,
+  #app:has(.viewer) > .counts {
+    margin: 0;
+    font-size: 13px;
+  }
+  .round h2 {
+    font-size: 17px;
+  }
+  .round button {
+    font-size: 12px;
+    min-height: 39px;
+  }
+  #classCount {
+    margin-left: auto;
+    font-size: 12px;
+  }
+  #app:has(.viewer) > progress {
+    grid-column: 1/-1;
+    height: 4px;
+  }
+  #app:has(> .viewer) > .viewer {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(177px, 30%);
+    grid-template-rows: auto auto 1fr auto;
+    gap: 3px 10px;
+    margin: 0;
+    padding: 6px;
+    align-items: center;
+    border-radius: 16px;
+  }
+  .viewer #stage {
+    grid-row: 1/5;
+    grid-column: 1;
+  }
+  .viewer #stage,
+  .viewer #stage:has(> img + img) {
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .viewer #stage img,
+  .viewer #stage:has(> img + img) img {
+    height: calc(100svh - 85px - env(safe-area-inset-bottom));
+  }
+  .viewer > *:not(#stage) {
+    grid-column: 2;
+  }
+  .viewer .caption {
+    margin: 0;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .viewer #finder summary {
+    min-height: 30px;
+    padding: 4px;
+    font-size: 13px;
+  }
+  .viewer #finder[open] {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .viewer:has(#finder[open]) #stage {
+    grid-row: 2/6;
+  }
+  .viewer #choices {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    padding: 0;
+  }
+  #choices button {
+    min-height: 40px;
+    height: clamp(40px, 13svh, 54px);
+    font-size: 15px;
+    border-radius: 12px;
+    padding: 4px;
+  }
+  .viewer > .row {
+    gap: 3px;
+    margin: 0;
+    justify-content: space-around;
+  }
+  .viewer > .row button {
+    font-size: 12px;
+    min-height: 36px;
+    gap: 3px;
+    padding: 2px;
+  }
+  .viewer > .row button svg,
+  .viewer > small {
+    display: none;
+  }
+  #large:has(> div + div) {
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  }
+  #large:has(> div + div) img:not(.big) {
+    height: 60svh;
   }
 }
