@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+public/media/
+*.zip
+*.log
+*.pem
+*.key
+private-backup-*.json
