@@ -60,6 +60,17 @@ try {
   await p.keyboard.press("ArrowDown");
   assert.equal(await p.locator(".flight").count(), 0);
   assert.equal(await value(), 2);
+  await p.emulateMedia({ reducedMotion: "no-preference" });
+  await ready();
+  await p.click('[data-key="pin"]');
+  await ready();
+  await p.click('[data-key="no"]');
+  await p.waitForTimeout(580);
+  assert.equal(await p.locator("#stage > img").count(), 2);
+  await p.click('[data-key="back"]');
+  await p.waitForTimeout(520);
+  assert.equal(await p.locator(".flight,.under,.sparks,.dragStamp").count(), 0);
+  assert.equal(await value(), 2);
   assert.deepEqual(errors, []);
   console.log(
     "PASS threshold, drag, both swipes, keyboard, cleanup and reduced motion",
