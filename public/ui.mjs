@@ -556,9 +556,13 @@ function results(t) {
   });
   return (
     '<section class="results"><h2>' +
-    (best ? "最後入選的 3 張" : t.closed ? "本輪結果" : "目前統計 · 尚未定案") +
+    (best
+      ? "最後入選的 3 張"
+      : t.closed
+        ? title[t.mode] + "結果"
+        : "目前統計 · 尚未定案") +
     "</h2><p>已計入 " +
-    t.finished +
+    (t.finished ?? t.lockedSeats.length) +
     " 份固定選票。" +
     (t.draw
       ? "加選後仍同票，等待班級確認。"
@@ -568,7 +572,29 @@ function results(t) {
     "</p>" +
     (best
       ? '<div class="grid winners">' +
-        best.map((i) => card(i, "", false)).join("") +
+        best
+          .map((i) => {
+            const n = t.tally[i];
+            const score =
+              n == null
+                ? "前輪已入選"
+                : (t.mode === "runoff"
+                    ? "加選"
+                    : "第 " + ranks.get(n) + " 名") +
+                  " · " +
+                  n +
+                  " 票";
+            return (
+              "<article>" +
+              img(i, "p") +
+              "<div>" +
+              escape(names[i]) +
+              "</div><small>" +
+              score +
+              "</small></article>"
+            );
+          })
+          .join("") +
         "</div>" +
         btn("export", "下載原圖與結果 ZIP", "primary")
       : "") +
@@ -657,7 +683,7 @@ function render() {
     body =
       "<section><h2>選出最喜歡的 " +
       total +
-      ' 張</h2><p>點圖放大，再按已選即可取消。固定後不能自行修改。</p><div class="grid">' +
+      ' 張</h2><p>點圖放大，點「已選」取消。固定後無法自行改票。</p><div class="grid">' +
       r.pool.map((i) => card(i, "")).join("") +
       "</div><nav><b>已選 " +
       n +

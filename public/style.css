@@ -1127,3 +1127,50 @@ body {
     height: 60svh;
   }
 }
+
+.results [data-key="export"] {
+  margin: 6px 0 14px;
+}
+.results .winners small {
+  font-weight: 700;
+  color: var(--gold);
+}
+@media (max-width: 650px) {
+  .results .winners {
+    grid-template-columns: 1fr;
+  }
+  .results .winners article {
+    display: grid;
+    grid-template-columns: 43% 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 4px 12px;
+    padding: 9px;
+  }
+  .results .winners article img {
+    grid-row: 1/3;
+    margin: 0;
+    align-self: center;
+    border-radius: 9px;
+  }
+  .results .winners article div {
+    align-self: end;
+    margin: 0;
+    line-height: 1.35;
+  }
+  .results .winners article small {
+    align-self: start;
+    margin: 0;
+  }
+  .results [data-key="export"] {
+    width: 100%;
+  }
+  section:has(> nav) > p,
+  .results > p {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  section:has(> nav) h2,
+  .results h2 {
+    margin-bottom: 6px;
+  }
+}
