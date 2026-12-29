@@ -1,0 +1,859 @@
+import { apply, seats, count, phase, ranking } from "./model.mjs";
+const $ = (id) => document.getElementById(id),
+  app = $("app"),
+  msg = (t) => ($("error").textContent = t);
+let s,
+  b,
+  r,
+  at,
+  review = false,
+  pin = null,
+  filter = 4,
+  chosen = new Set(),
+  busy = false,
+  queue = [],
+  historyIndex = -1,
+  scope = "all",
+  last = "",
+  names;
+const url = (i, t = "p") => "media/" + t + i + ".jpg";
+const escape = (x) =>
+  x.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const btn = (key, title, c = "", off = false) =>
+  '<button data-key="' +
+  key +
+  '" class="' +
+  c +
+  '" ' +
+  (off ? "disabled" : "") +
+  ">" +
+  title +
+  "</button>";
+const img = (i, t = "t") =>
+  "<img " +
+  (t === "t" ? 'loading="lazy"' : "") +
+  ' data-key="zoom:' +
+  i +
+  '" src="' +
+  url(i, t) +
+  '" alt="' +
+  escape(names[i]) +
+  '">';
+const label = { yes: "喜歡", no: "淘汰", later: "稍後再看" };
+const key = () => "class1:" + s;
+const current = () => b.rounds.at(-1);
+function status(t) {
+  $("status").textContent = t + (last ? " · " + last : "");
+}
+let lobby,
+  homeBusy = false,
+  access = "",
+  previous = "",
+  historyOnly = false;
+const title = {
+  pick: "初選",
+  short: "複選",
+  final: "決選",
+  runoff: "同票加選",
+};
+const receiptKey = (number, seat) => "receipt:" + number + ":" + seat;
+function home() {
+  const lastSeat = localStorage.getItem("class-last");
+  const available = seats.filter(
+    (x) => !lobby.locked.includes(x) && !lobby.closed,
+  );
+  const mine = lobby.locked.filter((x) =>
+    localStorage.getItem(receiptKey(lobby.round, x)),
+  );
+  app.innerHTML =
+    '<section class="hero"><small>畢業紀念冊　／　第 ' +
+    lobby.round +
+    " 輪 · " +
+    title[lobby.mode] +
+    "</small><h1>" +
+    (lobby.closed ? "全班投票完成" : "選擇你的座號") +
+    "</h1><p>全班已有 " +
+    lobby.locked.length +
+    " / 32 人固定選票</p>" +
+    (lobby.closed
+      ? ""
+      : mine
+          .map((x) => btn("saved:" + x, "查看 " + x + " 號的結果", "primary"))
+          .join("") +
+        '<div class="seats">' +
+        available
+          .map((n) => btn("seat:" + n, n + " 號", n === lastSeat ? "on" : ""))
+          .join("") +
+        "</div><small>已固定的座號會隱藏。投到一半，換裝置點原座號即可接續。</small>" +
+        (lobby.locked.length
+          ? '<details id="lookup"><summary>用查閱碼看本輪結果</summary><div class="row"><input id="code" aria-label="查閱碼" placeholder="座號－查閱碼" autocomplete="off" maxlength="25">' +
+            btn("lookup", "查看結果") +
+            "</div></details>"
+          : "")) +
+    lobby.history
+      .map((t, i) =>
+        btn(
+          "history:" + i,
+          "第 " + (i + 1) + " 輪 · " + title[t.mode] + "結果",
+          t.best ? "primary" : "",
+        ),
+      )
+      .join("") +
+    "</section>";
+}
+async function refreshHome() {
+  if (s || historyOnly || homeBusy) return;
+  homeBusy = true;
+  try {
+    const res = await fetch("/api/home", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) throw Error();
+    const info = await res.json();
+    if (s || historyOnly) return;
+    if (JSON.stringify(info) !== JSON.stringify(lobby) && !$("lookup")?.open) {
+      lobby = info;
+      localStorage.setItem("lobby", JSON.stringify(info));
+      home();
+    }
+    status("");
+  } catch {
+    if (!s && !historyOnly) {
+      status("離線 · 稍後重試");
+      if (!lobby) app.innerHTML = btn("reload", "重試連線");
+    }
+  } finally {
+    homeBusy = false;
+  }
+}
+function enter(seat, code = "") {
+  if (!seats.includes(seat) || s) return;
+  if (!code && !confirm("確認是 " + seat + " 號嗎？請只使用自己的座號。"))
+    return;
+  s = seat;
+  access = code;
+  msg("");
+  localStorage.setItem("class-last", s);
+  app.textContent = "正在讀取進度…";
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey()));
+    if (
+      cached &&
+      (cached.pending.length || !navigator.onLine) &&
+      cached.snapshot.rounds.length === lobby.round &&
+      !cached.snapshot.rounds.at(-1).locked
+    ) {
+      b = cached.snapshot;
+      queue = cached.pending;
+      names = cached.names;
+      access = queue.find((x) => x.receipt)?.receipt || access;
+      render();
+    }
+  } catch {}
+  sync();
+}
+
+$("home").onclick = () => {
+  if (!queue.length && !busy) location.reload();
+  else msg("請等待同步後再切換。");
+};
+$("close").onclick = () => document.querySelector("dialog").close();
+function zoom(ids) {
+  $("large").innerHTML = ids
+    .map((i) => "<div>" + img(i, "o") + escape(names[i]) + "</div>")
+    .join("");
+  document.querySelector("dialog").showModal();
+}
+$("large").onclick = (e) => {
+  if (e.target.tagName === "IMG") e.target.classList.toggle("big");
+};
+function download(data, name) {
+  const href = URL.createObjectURL(
+    data instanceof Blob ? data : new Blob([data]),
+  );
+  Object.assign(document.createElement("a"), { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+function reset() {
+  view = "";
+  at = null;
+  review = false;
+  pin = null;
+  filter = 4;
+  historyIndex = -1;
+  scope = "all";
+  chosen = new Set();
+}
+
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("/sw.js")
+    .catch(() => msg("目前無法離線重開。"));
+
+const cacheKey = () => key() + ":cache";
+function persist(snapshot, pending) {
+  const stored = JSON.parse(localStorage.getItem(cacheKey()) || "null");
+  if (stored?.pending?.length && stored.pending.at(-1).id !== queue.at(-1)?.id)
+    throw Error("other tab");
+  localStorage.setItem(
+    cacheKey(),
+    JSON.stringify({ snapshot, pending, names }),
+  );
+}
+async function sync() {
+  let drain = false;
+  if (!s || busy) return;
+  busy = true;
+  const action = queue[0];
+  if (action) status("同步中");
+  try {
+    if (!names) {
+      const m = await fetch("media/names.json", {
+        signal: AbortSignal.timeout(10000),
+      });
+      names = await m.json();
+      if (names.length !== 215) {
+        names = null;
+        throw Error();
+      }
+    }
+    const res = await fetch(
+      action ? "/api/action" : "/api/state?seat=" + s,
+      action
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-View": access },
+            body: JSON.stringify(action),
+            signal: AbortSignal.timeout(10000),
+          }
+        : {
+            headers: { "X-View": access },
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000),
+          },
+    );
+    if (!res.ok && res.status !== 409) throw Error();
+    const next = await res.json();
+    if (!next.blocked && next.rounds.length !== lobby.round) {
+      localStorage.removeItem(cacheKey());
+      location.reload();
+      return;
+    }
+    if (next.blocked) {
+      queue = [];
+      localStorage.removeItem(cacheKey());
+      historyOnly = true;
+      s = null;
+      b = null;
+      r = null;
+      status("");
+      app.innerHTML =
+        "<section><h2>這個座號已固定選票</h2><p>請回首頁使用正確的查閱碼查看結果。</p>" +
+        btn("reload", "回首頁") +
+        "</section>";
+      return;
+    }
+    if (next.rounds.at(-1).locked && access)
+      localStorage.setItem(receiptKey(next.rounds.length, s), access);
+    if (access && !next.rounds.at(-1).locked && !queue.length && !b) {
+      historyOnly = true;
+      s = null;
+      app.innerHTML =
+        "<section>本輪尚無這份固定選票。" +
+        btn("reload", "回首頁") +
+        "</section>";
+      return;
+    }
+    if (!next.rounds.at(-1).locked && !queue.some((x) => x.receipt))
+      access = "";
+    if (!action && queue.length) {
+      drain = true;
+      return;
+    }
+    if (action) {
+      const pending = res.ok ? queue.slice(1) : [];
+      if (!res.ok)
+        try {
+          localStorage.setItem(key() + ":conflict", JSON.stringify(queue));
+        } catch {}
+      try {
+        persist(pending.length ? b : next, pending);
+      } catch {
+        msg("另一分頁有待送出的進度，請在原分頁繼續。");
+      }
+      queue = pending;
+      if (pending.length) {
+        drain = true;
+        return;
+      }
+    } else {
+      try {
+        persist(next, []);
+      } catch {}
+    }
+
+    if (
+      !action &&
+      b &&
+      historyIndex < 0 &&
+      b.rounds.at(-1).rev[s] !== next.rounds.at(-1).rev[s]
+    ) {
+      at = null;
+      review = false;
+      pin = null;
+    }
+    const changed = !b || b.version !== next.version;
+    if (
+      b &&
+      (b.rounds.length !== next.rounds.length || b.epoch !== next.epoch)
+    ) {
+      reset();
+      document.querySelector("dialog").close();
+    }
+    if (res.status === 409) {
+      view = "";
+      msg("進度已在別處變更，未同步選票未套用。請核對後重投。");
+      reset();
+    } else if (action) {
+      msg("");
+    }
+    b = next;
+    last = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+    status(res.status === 409 ? "同步失敗" : action ? "已儲存" : "已同步");
+    // Other seats can update while the current image is decoding or a swipe is active.
+    if (
+      res.ok &&
+      historyIndex < 0 &&
+      $("stage") &&
+      view === b.rounds.length + phase(current(), s) &&
+      r.rev[s] === current().rev[s] &&
+      current().mode === "pick"
+    ) {
+      r = current();
+      $("classCount").textContent = "全班已固定 " + r.finished + " / 32";
+    } else if (
+      changed ||
+      res.status === 409 ||
+      !r ||
+      (action && (action.type !== "vote" || !$("stage")))
+    )
+      render();
+    else if (historyIndex < 0) r = current();
+    if (action && action.type !== "vote") scrollTo(0, 0);
+  } catch (e) {
+    status(
+      navigator.onLine ? "同步失敗" : queue.length ? "離線待同步" : "離線",
+    );
+    if (!b)
+      app.innerHTML =
+        "<section>連線中斷，將自動重試。" +
+        btn("retry", "重新連線") +
+        "</section>";
+  } finally {
+    busy = false;
+    if (drain || (!action && queue.length)) sync();
+  }
+}
+function send(type, args) {
+  if (
+    (queue.length && (type !== "vote" || queue[0].type !== "vote")) ||
+    historyIndex >= 0
+  )
+    return;
+  const a = {
+    type,
+    seat: s,
+    version: b.version,
+    round: b.rounds.length,
+    epoch: b.epoch,
+    rev: r.rev[s],
+    id: crypto.randomUUID(),
+    ...args,
+  };
+  const projected = type === "vote" ? apply(structuredClone(b), a) : b;
+  const pending = [...queue, a];
+  try {
+    persist(projected, pending);
+  } catch {
+    return msg("無法暫存，請檢查可用空間或其他分頁的待同步選票。");
+  }
+  queue = pending;
+  if (type === "vote") {
+    b = projected;
+    review = false;
+    at = a.value === "back" ? a.i : null;
+    scope = "all";
+    render();
+  }
+  status(navigator.onLine ? "同步中" : "離線待同步");
+  sync();
+}
+function retryImages() {
+  for (const image of document.images)
+    if (image.complete && !image.naturalWidth) image.src = image.src;
+}
+addEventListener("online", () => {
+  retryImages();
+  sync();
+});
+document.addEventListener(
+  "error",
+  (e) => {
+    if (e.target.parentElement?.id === "stage") {
+      $("error").textContent = "圖片載入失敗，請檢查連線。";
+      const retry = document.createElement("button");
+      retry.textContent = "重新載圖";
+      retry.onclick = () => {
+        msg("");
+        retryImages();
+      };
+      $("error").append(retry);
+    }
+  },
+  true,
+);
+addEventListener("offline", () => status(queue.length ? "離線待同步" : "離線"));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) s ? sync() : refreshHome();
+});
+setInterval(() => {
+  if (!document.hidden) s ? sync() : refreshHome();
+}, 8000);
+function candidate() {
+  const row = r.votes[s];
+  if (at != null && r.pool.includes(at)) return at;
+  return (
+    r.resume?.[s] ??
+    r.pool.find((i) => !row[i]) ??
+    r.pool.find((i) => row[i] === "later") ??
+    r.pool[0]
+  );
+}
+function card(i, details, select = true) {
+  return (
+    "<article>" +
+    img(i) +
+    "<div>" +
+    escape(names[i]) +
+    "</div><small>" +
+    details +
+    "</small>" +
+    (select
+      ? btn(
+          "toggle:" + i,
+          chosen.has(i) ? "✓ 已選" : "選取",
+          chosen.has(i) ? "on" : "",
+        )
+      : "") +
+    "</article>"
+  );
+}
+function gallery() {
+  const row = r.votes[s],
+    list = r.pool.filter(
+      (i) => scope === "all" || (row[i] || "none") === scope,
+    );
+  return (
+    '<details id="finder" ' +
+    (scope !== "all" || $("finder")?.open ? "open" : "") +
+    '><summary>找圖與改票</summary><small>先選分類，再選版型。重新投票才會改變原本的選擇。</small><div class="row"><select id="scope" aria-label="我的投票分類">' +
+    Object.entries({ all: "全部", none: "未投票", ...label })
+      .map(
+        ([k, l]) =>
+          '<option value="' +
+          k +
+          '" ' +
+          (scope === k ? "selected" : "") +
+          ">" +
+          l +
+          "</option>",
+      )
+      .join("") +
+    '</select><select id="jump" aria-label="選擇版型" ' +
+    (list.length ? "" : "disabled") +
+    '><option value="">' +
+    (list.length ? "選擇版型 · " : "此分類目前有 ") +
+    list.length +
+    " 張</option>" +
+    list
+      .map((i) => '<option value="' + i + '">' + escape(names[i]) + "</option>")
+      .join("") +
+    "</select></div></details>"
+  );
+}
+function viewer() {
+  at = candidate();
+  const row = r.votes[s],
+    later = r.pool.filter((i) => row[i] === "later"),
+    blank = r.pool.filter((i) => !row[i]);
+  for (const next of [...blank, ...later].filter((i) => i !== at).slice(0, 5))
+    new Image().src = url(next);
+  return (
+    "<section>" +
+    gallery() +
+    '<div id="stage">' +
+    (pin !== null && pin !== at ? img(pin, "p") : "") +
+    img(at, "p") +
+    "</div><p>" +
+    (pin !== null ? "參考圖 " + escape(names[pin]) + " ｜ " : "") +
+    "目前投票　" +
+    escape(names[at]) +
+    " · " +
+    (label[row[at]] || "待選") +
+    '</p><div id="choices" class="trio">' +
+    btn("no", "← 淘汰") +
+    btn("later", "稍後再看") +
+    btn("yes", "喜歡 →", "primary") +
+    '</div><div class="row">' +
+    btn("back", "回上張", "", !r.trail[s].length) +
+    btn("pin", pin === null ? "固定比較" : "解除固定") +
+    (review ? btn("return", "結束檢查") : "") +
+    "</div><small>固定後換圖可比較，只投目前版型。點圖看原圖，左右滑動或按方向鍵投票。</small>" +
+    (later.length === 1 && !blank.length
+      ? "<p>只剩這一張，請選喜歡或淘汰才能完成。</p>"
+      : "") +
+    "</section>"
+  );
+}
+let view = "";
+function results(t) {
+  const { list, best } = ranking(t);
+  return (
+    "<section><h2>" +
+    (best ? "最後入選的 3 張" : t.closed ? "本輪結果" : "目前統計 · 尚未定案") +
+    "</h2><p>已計入 " +
+    t.finished +
+    " 份固定選票。" +
+    (t.draw
+      ? "加選後仍同票，等待班級確認。"
+      : t.closed
+        ? ""
+        : "其他人固定後，排名會自動更新。") +
+    "</p>" +
+    (best
+      ? '<div class="grid">' +
+        best.map((i) => card(i, "", false)).join("") +
+        "</div>" +
+        btn("export", "下載原圖與結果 ZIP", "primary")
+      : "") +
+    "<h3>" +
+    title[t.mode] +
+    '排名</h3><div class="grid">' +
+    list
+      .map(({ i, n }) =>
+        card(
+          i,
+          "第 " + (list.findIndex((x) => x.n === n) + 1) + " 名 · " + n + " 票",
+          false,
+        ),
+      )
+      .join("") +
+    "</div></section>"
+  );
+}
+function render() {
+  r = historyIndex < 0 ? current() : b.rounds[historyIndex];
+  const p = phase(r, s),
+    index = historyIndex < 0 ? b.rounds.length : historyIndex + 1;
+  if (view !== index + p) {
+    view = index + p;
+    review = false;
+    at = null;
+    scope = "all";
+    pin = null;
+  }
+  chosen = new Set(r.selected);
+  const pick = r.mode === "pick",
+    n = pick ? count(r, s) : chosen.size,
+    total = pick ? r.pool.length : r.need;
+  const header =
+    '<div class="row"><h2>第 ' +
+    index +
+    " 輪 · " +
+    title[r.mode] +
+    "</h2>" +
+    btn("reload", "回首頁") +
+    "</div>";
+  const progress =
+    '<div class="row"><b>' +
+    s +
+    " 號　" +
+    n +
+    " / " +
+    total +
+    '</b><span id="classCount">全班已固定 ' +
+    r.finished +
+    ' / 32</span></div><progress value="' +
+    n +
+    '" max="' +
+    total +
+    '"></progress>';
+  let body;
+  if (r.closed || r.locked) {
+    body =
+      (r.locked && !r.closed
+        ? '<section><h2>已固定選票</h2><p>換裝置查看本輪結果，請保存查閱碼</p><strong class="receipt">' +
+          s +
+          "-" +
+          access +
+          "</strong><p>請勿分享。新一輪開始後，請回首頁重新選座號。</p><button data-key=forget>共用裝置 · 清除此機查閱紀錄</button></section>"
+        : "") + results(r);
+  } else if (review || p === "voting" || p === "later") body = viewer();
+  else if (p === "ready") {
+    const likes = r.pool.filter((i) => r.votes[s][i] === "yes");
+    body =
+      "<section><h2>初選已完成，請確認選票</h2><p>喜歡 " +
+      likes.length +
+      " 張，淘汰 " +
+      (total - likes.length) +
+      ' 張。固定後不能自行修改，才會計入全班統計。</p><div class="row">' +
+      btn("review", "檢查與改票") +
+      btn(
+        "lock",
+        queue.length ? "等待同步" : "固定選票",
+        "primary",
+        !!queue.length,
+      ) +
+      '</div><div class="grid">' +
+      likes.map((i) => card(i, "喜歡", false)).join("") +
+      "</div></section>";
+  } else {
+    body =
+      "<section><h2>選出最喜歡的 " +
+      total +
+      ' 張</h2><p>點圖放大，再按已選即可取消。固定後不能自行修改。</p><div class="grid">' +
+      r.pool.map((i) => card(i, "")).join("") +
+      "</div><nav><b>已選 " +
+      n +
+      " / " +
+      total +
+      "</b>" +
+      btn("compare", "並排比較", "", n < 2 || n > 3) +
+      btn("lock", "固定選票", "primary", n !== total || !!queue.length) +
+      "</nav></section>";
+  }
+  app.innerHTML =
+    header +
+    progress +
+    body +
+    b.rounds
+      .slice(0, -1)
+      .map((_, i) => btn("archive:" + i, "第 " + (i + 1) + " 輪結果"))
+      .join("") +
+    (historyIndex >= 0 ? btn("live", "返回投票") : "");
+}
+
+function vote(value) {
+  if (!r || !$("stage") || historyIndex >= 0) return;
+  const preview = $("stage").lastElementChild;
+  if (value !== "back" && !preview.naturalWidth)
+    return msg("圖片尚未載入，請稍後再投票。");
+  msg("");
+  const i = value === "back" ? r.trail[s].at(-1) : at;
+  if (i == null) return;
+  if (value === "later" && r.votes[s][i] === "later") {
+    const other = r.pool.find(
+      (k) => k !== i && (!r.votes[s][k] || r.votes[s][k] === "later"),
+    );
+    if (other != null) {
+      at = other;
+      render();
+    } else msg("請選喜歡或淘汰，才能完成。");
+    return;
+  }
+  send("vote", { i, value });
+}
+app.onclick = async (e) => {
+  const action = e.target.closest("[data-key]")?.dataset.key;
+  if (!action) return;
+  const [k, v] = action.split(":"),
+    i = Number(v);
+
+  if (k === "forget") {
+    if (confirm("已保存查閱碼？此裝置將移除這個座號的查閱紀錄。")) {
+      localStorage.removeItem(receiptKey(b.rounds.length, s));
+      localStorage.removeItem(cacheKey());
+      localStorage.removeItem("class-last");
+      location.reload();
+    }
+    return;
+  }
+  if (k === "reload") {
+    if (queue.length) return msg("請等選票同步完成再離開。");
+    location.reload();
+    return;
+  }
+  if (k === "history") {
+    historyOnly = true;
+    r = lobby.history[i];
+    app.textContent = "讀取結果中…";
+    try {
+      names = await (await fetch("media/names.json")).json();
+      app.innerHTML = btn("reload", "回首頁") + results(r);
+    } catch {
+      app.innerHTML = btn("reload", "重新連線");
+    }
+    return;
+  }
+  if (k === "lookup") {
+    const code = $("code")
+      .value.toLowerCase()
+      .replaceAll("－", "-")
+      .replace(/\s/g, "");
+    const m = code.match(/^(\d{1,2})-([a-f0-9]{12})$/);
+    if (!m || !lobby.locked.includes(m[1]))
+      return msg("請輸入完整的座號與查閱碼。");
+    return enter(m[1], m[2]);
+  }
+  if (k === "saved")
+    return enter(v, localStorage.getItem(receiptKey(lobby.round, v)));
+  if (k === "seat") return enter(v);
+
+  if (k === "retry") return sync();
+  if (k === "zoom") return zoom([i]);
+  if (k === "compare") return zoom([...chosen]);
+
+  if (k === "export") {
+    const zip = new JSZip(),
+      { best, list } = ranking(r);
+    try {
+      e.target.disabled = true;
+      for (const id of best) {
+        let res = await fetch(url(id, "o"));
+        if (!res.ok) throw Error();
+        zip.file(names[id], await res.blob());
+      }
+      zip.file(
+        "結果.csv",
+        "\uFEFF排名,檔名,票數,入選\r\n" +
+          list
+            .map((x) =>
+              [
+                1 + list.findIndex((y) => y.n === x.n),
+                '"' + names[x.i].replaceAll('"', '""') + '"',
+                x.n,
+
+                best.includes(x.i) ? "是" : "否",
+              ].join(","),
+            )
+            .join("\r\n"),
+      );
+      download(await zip.generateAsync({ type: "blob" }), "拾頁決選.zip");
+    } catch {
+      msg("下載失敗，請重試");
+    } finally {
+      e.target.disabled = false;
+    }
+    return;
+  }
+
+  msg("");
+  if (["no", "later", "yes", "back"].includes(k)) return vote(k);
+  if (queue.length) return msg("正在同步上一筆，請稍候。");
+  if (k === "pin") pin = pin === null ? at : null;
+  if (k === "review") {
+    review = true;
+    at = r.trail[s].at(-1);
+  }
+  if (k === "return") {
+    review = false;
+    pin = null;
+  }
+
+  if (k === "toggle") {
+    if (!chosen.has(i) && chosen.size >= r.need)
+      return msg("請先取消一張再替換。");
+    return send("select", { i });
+  }
+  if (k === "lock") {
+    const likes = Object.values(r.votes[s]).filter((x) => x === "yes").length;
+    const warn =
+      r.mode === "pick" && (likes === 0 || likes === r.pool.length)
+        ? "所有圖片都選了同一答案。"
+        : "";
+    if (
+      confirm(
+        warn +
+          "確定固定 " +
+          s +
+          " 號的選票嗎？固定後不能自行修改，座號會從首頁移除。",
+      )
+    ) {
+      access = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+      send("lock", { receipt: access });
+    }
+    return;
+  }
+
+  if (k === "archive" || k === "live") {
+    reset();
+    view = "";
+    historyIndex = k === "live" ? -1 : i;
+    scrollTo(0, 0);
+  }
+  render();
+};
+app.onchange = (e) => {
+  if (!b || e.target.id === "code") return;
+  if (e.target.id === "scope") scope = e.target.value;
+  if (e.target.id === "jump" && e.target.value !== "") {
+    at = Number(e.target.value);
+    scope = "all";
+    $("finder").open = false;
+  }
+  render();
+};
+document.onkeydown = (e) => {
+  if (
+    e.repeat ||
+    e.target.matches("select,input") ||
+    document.querySelector("dialog").open ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey
+  )
+    return;
+  const value = {
+    ArrowLeft: "no",
+    ArrowRight: "yes",
+    ArrowUp: "later",
+    ArrowDown: "back",
+  }[e.key];
+  if (value && $("stage")) {
+    e.preventDefault();
+    vote(value);
+  }
+};
+let touch;
+app.ontouchstart = (e) =>
+  (touch =
+    e.target === $("stage")?.lastElementChild && e.touches.length === 1
+      ? e.touches[0]
+      : null);
+app.ontouchend = (e) => {
+  if (!touch) return;
+  const end = e.changedTouches[0],
+    dx = end.clientX - touch.clientX,
+    dy = end.clientY - touch.clientY;
+  touch = null;
+  if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
+    e.preventDefault();
+    vote(dx > 0 ? "yes" : "no");
+  }
+};
+app.ontouchcancel = () => (touch = null);
+app.addEventListener(
+  "error",
+  (e) => {
+    if (e.target.tagName === "IMG" && e.target.parentElement?.id !== "stage")
+      msg("圖片載入失敗，請確認網路後重新整理。");
+  },
+  true,
+);
+app.innerHTML = "<section>正在讀取可用座號…</section>";
+if (!navigator.onLine) {
+  lobby = JSON.parse(localStorage.getItem("lobby") || "null");
+  if (lobby) home();
+}
+refreshHome();
