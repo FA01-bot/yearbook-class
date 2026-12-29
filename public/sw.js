@@ -2,6 +2,7 @@ const cacheName = "class-shell-1";
 const shell = [
   "/",
   "/style.css",
+  "/campus.svg",
   "/jszip.min.js",
   "/ui.mjs",
   "/model.mjs",
@@ -32,4 +33,3 @@ self.addEventListener("fetch", (e) => {
     })(),
   );
 });
-

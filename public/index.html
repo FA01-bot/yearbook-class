@@ -7,7 +7,19 @@
   ><link rel="stylesheet" href="style.css" />
   <main>
     <header>
-      <button id="home">拾頁　／　全班選圖室</button><small id="status"></small>
+      <button id="home">
+        <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+          <rect x="1" y="1" width="38" height="38" rx="12" fill="#14705d" />
+          <path
+            fill="#fff9df"
+            d="M8 12q6-1 11 3v16q-5-4-11-3zm24 0q-6-1-11 3v16q5-4 11-3z"
+          />
+          <path
+            fill="#ffbf50"
+            d="m20 4 1.6 3.4L25 9l-3.4 1.6L20 14l-1.6-3.4L15 9l3.4-1.6Z"
+          /></svg
+        >拾頁<span>全班選圖室</span></button
+      ><small id="status"></small>
     </header>
     <p id="error" role="alert"></p>
     <div id="app"></div>
@@ -19,4 +31,3 @@
   <script src="jszip.min.js"></script>
   <script type="module" src="ui.mjs"></script>
 </html>
-

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 500 210">
+<defs>
+<g id="tree"><path fill="#236e5c" d="M0 0C-34 0-15-80 0-80S34 0 0 0"/><path d="M0 12V-53m0 25 10-12M0-18l-9-12" fill="none" stroke="#173f39" stroke-width="2"/></g>
+<pattern id="windows" width="27" height="31" patternUnits="userSpaceOnUse"><path fill="#275c59" d="M5 6h16v18H5z"/><path fill="#82b4a0" d="M6 7h14v5H6z"/><path stroke="#fff7d9" d="M13 7v17M3 25h20"/></pattern>
+<path id="cloud" fill="#fffbe8" d="M0 0q0-11 14-11 6-20 26-13 10 4 12 15 15-1 15 9z"/>
+</defs>
+<circle cx="373" cy="85" r="61" fill="#ffc34e"/>
+<use xlink:href="#cloud" x="105" y="107"/><use xlink:href="#cloud" transform="translate(402 60) scale(.84)"/>
+<path fill="#8bb9a2" d="M40 196Q165 56 312 143Q430 70 510 94v116H40z"/>
+<path fill="#509479" d="M0 210Q90 127 209 153T510 110V210Z"/>
+<use xlink:href="#tree" transform="translate(166 163) scale(.87)"/>
+<use xlink:href="#tree" transform="translate(443 167) scale(1.13)"/>
+<path fill="#f2c285" d="M185 110h222v85H185z"/><path fill="url(#windows)" d="M190 123h211v61H190z"/>
+<path fill="#b84f33" d="M178 115l14-20h205l16 20z"/><path stroke="#823e32" stroke-width="4" d="M178 115h235"/>
+<path stroke="#193f3c" stroke-width="2" d="M295 72V14"/><path fill="#e66342" d="M296 14q15 6 34-1l-6 10 6 8q-19 7-34 1z"/>
+<path fill="#fff0c6" d="M251 106l44-40 44 40v91h-88z"/><path fill="#d46642" d="M242 106l53-51 53 51h-11l-42-39-42 39z"/>
+<circle fill="#fffdf1" stroke="#245652" stroke-width="4" cx="295" cy="105" r="15"/><path d="M295 94v12l8 3" stroke="#23544a" stroke-width="2.5" fill="none"/>
+<path fill="#28655a" d="M278 195v-41a17 17 0 0 1 34 0v41M260 145h10v27h-10zM320 145h10v27h-10z"/>
+<path stroke="#ffe2a5" stroke-width="2" d="M295 136v58M278 155h34"/>
+<use xlink:href="#tree" transform="translate(125 188) scale(.8)"/><use xlink:href="#tree" transform="translate(412 189)"/><use xlink:href="#tree" transform="translate(471 180) scale(.8)"/>
+<path fill="#9eba5e" d="M0 210q142-48 284-22l14 22zM288 189q147-36 222-20v41H264z"/>
+<path d="M278 187h34l42 23H240z" fill="#ffe5ad"/>
+<path fill="#195b49" d="M75 210q4-26 32-21 7-24 41-16 18-29 51-6 10 10 11 24 26-1 29 19zM375 210q0-23 26-20 7-26 38-12 22-28 64-17v49z"/>
+<path stroke="#f9c94d" stroke-width="4" stroke-linecap="round" d="M146 194h1m17-6h1m14 9h1m268-2h1m9-9h1m16 6h1"/>
+<path fill="none" stroke="#34695a" stroke-width="2" d="M210 53q7-2 11 5 2-8 11-9m-35 14q6-2 9 4 3-7 9-7"/>
+</svg>

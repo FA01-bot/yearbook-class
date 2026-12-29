@@ -66,15 +66,15 @@ function home() {
     localStorage.getItem(receiptKey(lobby.round, x)),
   );
   app.innerHTML =
-    '<section class="hero"><small>畢業紀念冊　／　第 ' +
+    '<section class="hero"><div class="banner"><div class="scenery"></div><svg class="plane" viewBox="0 0 160 90" aria-hidden="true"><path fill="none" stroke="#317565" stroke-dasharray="5 5" stroke-width="2" d="M0 78Q88 100 61 56C40 35 30 94 103 36"/><path fill="#fffaf0" stroke="#235c52" stroke-width="2" stroke-linejoin="round" d="M88 28L154 6l-25 53-15-20-10 9 2-14z"/><path fill="#448a76" d="M105 34l47-27-38 32-10 9z"/></svg><small>畢業紀念冊　／　第 ' +
     lobby.round +
     " 輪 · " +
     title[lobby.mode] +
     "</small><h1>" +
     (lobby.closed ? "全班投票完成" : "選擇你的座號") +
-    "</h1><p>全班已有 " +
+    "</h1><p>已固定選票　<b>" +
     lobby.locked.length +
-    " / 32 人固定選票</p>" +
+    " / 32</b> 人</p></div>" +
     (lobby.closed
       ? ""
       : mine
@@ -82,9 +82,15 @@ function home() {
           .join("") +
         '<div class="seats">' +
         available
-          .map((n) => btn("seat:" + n, n + " 號", n === lastSeat ? "on" : ""))
+          .map((n) =>
+            btn(
+              "seat:" + n,
+              "<b>" + n + "</b><span> 號</span>",
+              n === lastSeat ? "on" : "",
+            ),
+          )
           .join("") +
-        "</div><small>已固定的座號會隱藏。投到一半，換裝置點原座號即可接續。</small>" +
+        "</div><small>點座號開始或接續投票。固定選票後，座號會自動隱藏。</small>" +
         (lobby.locked.length
           ? '<details id="lookup"><summary>用查閱碼看本輪結果</summary><div class="row"><input id="code" aria-label="查閱碼" placeholder="座號－查閱碼" autocomplete="off" maxlength="25">' +
             btn("lookup", "查看結果") +
@@ -482,6 +488,8 @@ function gallery() {
     "</select></div></details>"
   );
 }
+const icon = (d) =>
+  '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + d + '"/></svg>';
 function viewer() {
   at = candidate();
   const row = r.votes[s],
@@ -490,26 +498,42 @@ function viewer() {
   for (const next of [...blank, ...later].filter((i) => i !== at).slice(0, 5))
     new Image().src = url(next);
   return (
-    "<section>" +
+    '<section class="viewer">' +
     gallery() +
     '<div id="stage">' +
     (pin !== null && pin !== at ? img(pin, "p") : "") +
     img(at, "p") +
     "</div><p>" +
     (pin !== null ? "參考圖 " + escape(names[pin]) + " ｜ " : "") +
-    "目前投票　" +
     escape(names[at]) +
     " · " +
     (label[row[at]] || "待選") +
     '</p><div id="choices" class="trio">' +
-    btn("no", "← 淘汰") +
-    btn("later", "稍後再看") +
-    btn("yes", "喜歡 →", "primary") +
+    btn("no", icon("M6 6l12 12M18 6 6 18") + "淘汰") +
+    btn(
+      "later",
+      icon("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2") + "稍後再看",
+    ) +
+    btn(
+      "yes",
+      icon("M12 21 3.5 12.5C-2 6.5 6 0 12 6c6-6 14 0 8.5 6.5Z") + "喜歡",
+      "primary",
+    ) +
     '</div><div class="row">' +
-    btn("back", "回上張", "", !r.trail[s].length) +
-    btn("pin", pin === null ? "固定比較" : "解除固定") +
+    btn(
+      "back",
+      icon("M8 5 3 10l5 5M3 10h11a6 6 0 0 1 0 12") + "回上張",
+      "",
+      !r.trail[s].length,
+    ) +
+    btn(
+      "pin",
+      icon("M7 3h10l-1 8 4 4H4l4-4ZM12 15v7") +
+        (pin === null ? "固定比較" : "解除固定"),
+      pin === null ? "" : "on",
+    ) +
     (review ? btn("return", "結束檢查") : "") +
-    "</div><small>固定後換圖可比較，只投目前版型。點圖看原圖，左右滑動或按方向鍵投票。</small>" +
+    "</div><small>左滑淘汰，右滑喜歡，點圖放大。固定比較時只投新圖。</small>" +
     (later.length === 1 && !blank.length
       ? "<p>只剩這一張，請選喜歡或淘汰才能完成。</p>"
       : "") +
@@ -519,8 +543,12 @@ function viewer() {
 let view = "";
 function results(t) {
   const { list, best } = ranking(t);
+  const ranks = new Map();
+  list.forEach(({ n }, i) => {
+    if (!ranks.has(n)) ranks.set(n, i + 1);
+  });
   return (
-    "<section><h2>" +
+    '<section class="results"><h2>' +
     (best ? "最後入選的 3 張" : t.closed ? "本輪結果" : "目前統計 · 尚未定案") +
     "</h2><p>已計入 " +
     t.finished +
@@ -532,19 +560,19 @@ function results(t) {
         : "其他人固定後，排名會自動更新。") +
     "</p>" +
     (best
-      ? '<div class="grid">' +
+      ? '<div class="grid winners">' +
         best.map((i) => card(i, "", false)).join("") +
         "</div>" +
         btn("export", "下載原圖與結果 ZIP", "primary")
       : "") +
     "<h3>" +
     title[t.mode] +
-    '排名</h3><div class="grid">' +
+    '排名</h3><div class="grid ranked">' +
     list
       .map(({ i, n }) =>
         card(
           i,
-          "第 " + (list.findIndex((x) => x.n === n) + 1) + " 名 · " + n + " 票",
+          '<span class="rank">第 ' + ranks.get(n) + " 名</span> " + n + " 票",
           false,
         ),
       )
@@ -568,7 +596,7 @@ function render() {
     n = pick ? count(r, s) : chosen.size,
     total = pick ? r.pool.length : r.need;
   const header =
-    '<div class="row"><h2>第 ' +
+    '<div class="row round"><h2>第 ' +
     index +
     " 輪 · " +
     title[r.mode] +
@@ -576,7 +604,7 @@ function render() {
     btn("reload", "回首頁") +
     "</div>";
   const progress =
-    '<div class="row"><b>' +
+    '<div class="row counts"><b>' +
     s +
     " 號　" +
     n +
@@ -644,7 +672,7 @@ function render() {
     (historyIndex >= 0 ? btn("live", "返回投票") : "");
 }
 
-function vote(value) {
+function vote(value, offset = 0) {
   if (!r || !$("stage") || historyIndex >= 0) return;
   const preview = $("stage").lastElementChild;
   if (value !== "back" && !preview.naturalWidth)
@@ -662,7 +690,9 @@ function vote(value) {
     } else msg("請選喜歡或淘汰，才能完成。");
     return;
   }
+  const animate = launch(value, preview, offset);
   send("vote", { i, value });
+  animate?.();
 }
 app.onclick = async (e) => {
   const action = e.target.closest("[data-key]")?.dataset.key;
@@ -825,24 +855,157 @@ document.onkeydown = (e) => {
     vote(value);
   }
 };
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+let flight, arrival;
+function launch(value, image, offset) {
+  if (!image || reduced.matches) return;
+  const rect = image.getBoundingClientRect();
+  const tint = {
+    yes: "#08765b",
+    no: "#c44035",
+    later: "#97610f",
+    back: "#23689a",
+  }[value];
+  const direction = value === "no" ? -1 : value === "yes" ? 1 : 0;
+  return () => {
+    if (image.isConnected) return;
+    flight?.remove();
+    const el = document.createElement("div");
+    flight = el;
+    el.className = "flight";
+    el.setAttribute("aria-hidden", "true");
+    const tag = document.createElement("b");
+    tag.textContent = label[value] || "回上張";
+    tag.style.color = tint;
+    tag.style[direction === -1 ? "right" : "left"] = "7%";
+    const clone = image.cloneNode();
+    clone.style.cssText = "width:100%;height:100%;transform:none";
+    el.append(clone, tag);
+    Object.assign(el.style, {
+      left: rect.left + "px",
+      top: rect.top + "px",
+      width: rect.width + "px",
+      height: rect.height + "px",
+    });
+    document.body.append(el);
+    const dist = direction * (rect.width + innerWidth) * 0.54;
+    const frames = direction
+      ? [
+          {
+            transform:
+              "translateX(" + offset + "px) rotate(" + offset * 0.035 + "deg)",
+            opacity: 1,
+          },
+          {
+            transform:
+              "translate(" +
+              dist * 0.28 +
+              "px," +
+              (direction < 0 ? 8 : -32) +
+              "px) rotate(" +
+              direction * 10 +
+              "deg)",
+            offset: 0.42,
+            opacity: 1,
+          },
+          {
+            transform:
+              "translate(" +
+              dist +
+              "px," +
+              (direction < 0
+                ? Math.max(rect.height * 0.78, 180)
+                : -rect.height * 0.46) +
+              "px) rotate(" +
+              direction * 32 +
+              "deg)",
+            opacity: 0,
+          },
+        ]
+      : [
+          { transform: "none", opacity: 1 },
+          {
+            transform:
+              value === "back"
+                ? "translateY(55px) scale(.9)"
+                : "translateY(-110px) scale(.78)",
+            opacity: 0,
+          },
+        ];
+    const anim = el.animate(frames, {
+      duration: direction ? 405 : 295,
+      easing: "cubic-bezier(.24,.54,.54,1)",
+      fill: "forwards",
+    });
+    anim.onfinish = () => el.remove();
+    const next = $("stage")?.lastElementChild;
+    if (next) {
+      arrival?.cancel();
+      arrival = next.animate(
+        [
+          {
+            transform:
+              value === "back"
+                ? "translateX(-18%) rotate(-6deg)"
+                : "translateY(18px) scale(.94)",
+            opacity: 0.26,
+          },
+          { transform: "none", opacity: 1 },
+        ],
+        { duration: 350, easing: "cubic-bezier(.2,.75,.22,1)" },
+      );
+    }
+  };
+}
 let touch;
-app.ontouchstart = (e) =>
-  (touch =
-    e.target === $("stage")?.lastElementChild && e.touches.length === 1
-      ? e.touches[0]
-      : null);
-app.ontouchend = (e) => {
+function release() {
   if (!touch) return;
-  const end = e.changedTouches[0],
-    dx = end.clientX - touch.clientX,
-    dy = end.clientY - touch.clientY;
+  touch.image.style.transform = "";
   touch = null;
-  if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
-    e.preventDefault();
-    vote(dx > 0 ? "yes" : "no");
+}
+app.ontouchstart = (e) => {
+  release();
+  if (e.target === $("stage")?.lastElementChild && e.touches.length === 1) {
+    const { clientX: x, clientY: y } = e.touches[0];
+    touch = { x, y, image: e.target };
   }
 };
-app.ontouchcancel = () => (touch = null);
+app.ontouchmove = (e) => {
+  if (!touch) return;
+  if (e.touches.length !== 1) return release();
+  const dx = e.touches[0].clientX - touch.x,
+    dy = e.touches[0].clientY - touch.y;
+  if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) return release();
+  if (!reduced.matches && Math.abs(dx) > 8) {
+    arrival?.cancel();
+    touch.image.style.transform =
+      "translateX(" + dx * 0.72 + "px) rotate(" + dx * 0.025 + "deg)";
+  }
+};
+app.ontouchend = (e) => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch.x,
+    dy = e.changedTouches[0].clientY - touch.y;
+  const image = touch.image;
+  release();
+  if (!image.isConnected) return;
+  if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
+    if (e.cancelable) e.preventDefault();
+    vote(dx > 0 ? "yes" : "no", dx * 0.72);
+  } else if (!reduced.matches && Math.abs(dx) > 8)
+    image.animate(
+      [
+        {
+          transform:
+            "translateX(" + dx * 0.72 + "px) rotate(" + dx * 0.025 + "deg)",
+        },
+        { transform: "none" },
+      ],
+      { duration: 180 },
+    );
+};
+app.ontouchcancel = release;
+
 app.addEventListener(
   "error",
   (e) => {
