@@ -1,5 +1,5 @@
 import { seats, check } from "./public/model.mjs";
-import { init, blank, act, project, advance } from "./engine.mjs";
+import { init, blank, act, project, settle } from "./engine.mjs";
 const reply = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 export default {
@@ -49,17 +49,34 @@ export class ClassBook {
       JSON.stringify(v),
     );
   }
+  async alarm() {
+    const b = this.get("meta");
+    if (b && settle(b, Date.now())) this.put("meta", b);
+  }
   async fetch(req) {
     const url = new URL(req.url),
       path = url.pathname;
     const a = req.method === "POST" ? await req.json().catch(() => null) : null;
     const s = url.searchParams.get("seat") || a?.seat;
     const code = req.headers.get("X-View") || "";
+    const storage = this.ctx.storage;
+    if (!this.scheduled) {
+      const b = this.get("meta") || init(),
+        r = b.rounds.at(-1);
+      if (!r.endsAt) {
+        r.endsAt = Date.now() + 7 * 86400000;
+        this.put("meta", b);
+      }
+      if (!r.closed && r.endsAt > Date.now()) await storage.setAlarm(r.endsAt);
+      this.scheduled = true;
+    }
     return this.ctx.storage.transactionSync(() => {
       const b = this.get("meta") || init(),
         n = b.rounds.length,
         r = b.rounds.at(-1);
+      if (settle(b, Date.now())) this.put("meta", b);
       const home = () => ({
+        endsAt: r.endsAt,
         round: n,
         mode: r.mode,
         locked: r.lockedSeats,
@@ -74,9 +91,7 @@ export class ClassBook {
           return reply(this.sql.exec("SELECT * FROM data").toArray());
         if (!a || a.round !== n || a.version !== b.version)
           return reply({ version: b.version, round: n }, 409);
-        if (a.type === "advance" && !r.closed && r.lockedSeats.length)
-          advance(b);
-        else if (
+        if (
           a.type === "unlock" &&
           !r.closed &&
           seats.includes(s) &&

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test.mjs",
+    "test": "node --test test.mjs week.test.mjs",
     "dev": "wrangler dev --local",
     "flow": "node flow.mjs",
     "check": "wrangler deploy --dry-run"

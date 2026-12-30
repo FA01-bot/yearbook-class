@@ -18,7 +18,7 @@ const send = async (a) => {
   return res.json();
 };
 assert.equal((await read("state?seat=1")).version, 0);
-for (let round = 1; round <= 3; round++) {
+for (let round = 1; round <= 1; round++) {
   await Promise.all(
     seats.map(async (seat) => {
       const initial = await read("state?seat=" + seat);
@@ -34,10 +34,10 @@ for (let round = 1; round <= 3; round++) {
         epoch: 1,
         ...data,
       });
-      const pool = round === 1 ? r.pool : ids.slice(0, round === 2 ? 10 : 3);
+      const pool = r.pool;
       let rev = 0;
       for (const i of pool) {
-        const a = action(round === 1 ? "vote" : "select", rev++, {
+        const a = action("vote", rev++, {
           i,
           value: i < 30 ? "yes" : "no",
         });
@@ -59,8 +59,10 @@ for (let round = 1; round <= 3; round++) {
     }),
   );
   const h = await read("home");
-  assert.equal(h.history.length, round);
-  if (round < 3) assert.equal(h.locked.length, 0);
-  else assert.deepEqual(h.history.at(-1).best, [0, 1, 2]);
-  console.log("PASS class round", round);
+  assert.equal(h.history.length, 0);
+  assert.equal(h.locked.length, 32);
+  assert.equal(h.closed, false);
+  assert.equal(h.round, 1);
+  assert(h.endsAt > Date.now());
+  console.log("PASS 32 sealed ballots, no early close");
 }

@@ -3,7 +3,7 @@ const origin = "https://yearbook-class-32.yearbook-picker.workers.dev";
 const [type, round, version, ...args] = process.argv.slice(2);
 if (
   !process.env.MANAGER ||
-  !["status", "backup", "advance", "unlock", "resolve"].includes(type)
+  !["status", "backup", "unlock", "resolve"].includes(type)
 )
   throw Error(
     "Set MANAGER and specify status, backup, advance, unlock or resolve",

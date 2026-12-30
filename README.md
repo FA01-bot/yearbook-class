@@ -8,7 +8,7 @@
 
 選完請檢查，再按「固定選票」並確認。這時才計票，座號會從首頁隱藏。固定後可以看到本輪即時統計。原瀏覽器記住查閱碼，換機請在首頁「用查閱碼看本輪結果」輸入含座號的完整代碼。共用電腦請先保存查閱碼，再清除此機查閱紀錄。未固定前無法查看本輪統計。全班結束一輪後，該輪統計公開。
 
-全班固定後自動開下一輪。初選取前 30 張，複選每人選 10 張，取前 10 張進決選。兩輪分界同票全數保留。決選每人選 3 張，遇到最後名額平票會再投同票候選，若仍無法縮小範圍，由班級討論後管理者確認。最後可取得三張原圖及排名 CSV。
+全班只投一輪。新版第一次收到請求後，以伺服器時間記錄七天後的截止時間，重新部署不會重算。到期由排程或下一次請求結算，未固定者棄權。依喜歡票數取前三名，入選分界平票由班上討論，零票不入選。
 
 ## 限制
 
@@ -20,4 +20,4 @@
 
 用 Node 24 執行 npm ci 和 npx playwright install chromium。原圖及 public/media 另存。初次可用安裝 Pillow 的 Python 執行 python prepare.py "原圖資料夾" 和 python verify.py "原圖資料夾"。投票途中勿重新排列圖片、改座號或更改亂數算法。npm test 驗證模型。分別開全新的 npx wrangler dev --local --port 28801 --persist-to ../flow-new 和 28803 埠不同目錄，執行 node flow.mjs 與 node api-test.mjs。測試僅寫入本機。部署用 npx wrangler deploy。可透過 Cloudflare 部署歷程回滾程式，資料獨立保存。
 
-管理 API 預設停用。如需提前結算、當輪解鎖、備份或處理再次平手，管理者用 npx wrangler secret put MANAGER 設長隨機密鑰，在本機環境變數 MANAGER 設同值，不要提交或傳給同學。先執行 node manage.mjs backup 保存私人備份，再以 node manage.mjs status 取得當前輪次與版本。使用 node manage.mjs unlock 輪次 版本 座號 可撤回當輪固定並扣除該票。node manage.mjs advance 輪次 版本 僅計入已固定的票並結束本輪。node manage.mjs resolve 輪次 版本 圖片索引... 僅可選再次同票者，以 names.json 從 0 開始的索引表示。管理後以 npx wrangler secret delete MANAGER 關閉管理入口。備份包含查閱碼，務必保密。
+管理 API 預設停用。如需當輪解鎖、備份或處理平手，管理者用 npx wrangler secret put MANAGER 設長隨機密鑰，在本機環境變數 MANAGER 設同值，不要提交或傳給同學。先執行 node manage.mjs backup 保存私人備份，再以 node manage.mjs status 取得當前輪次與版本。使用 node manage.mjs unlock 輪次 版本 座號 可撤回當輪固定並扣除該票。node manage.mjs resolve 輪次 版本 圖片索引... 僅可選同票者，以 names.json 從 0 開始的索引表示。管理後以 npx wrangler secret delete MANAGER 關閉管理入口。備份包含查閱碼，務必保密。

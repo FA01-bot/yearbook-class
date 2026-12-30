@@ -87,7 +87,7 @@ export function act(b, row, a) {
     row.receipt = a.receipt;
     r.lockedSeats.push(s);
     for (const i of row.selected) r.tally[i]++;
-    if (r.lockedSeats.length === seats.length) advance(b);
+    if (!r.endsAt && r.lockedSeats.length === seats.length) advance(b);
   }
   row.rev[s]++;
   b.version++;
@@ -115,4 +115,20 @@ export function project(b, s, row, receipt) {
     return data;
   });
   return { rounds, version: b.version, epoch: b.epoch };
+}
+
+export function settle(b, now) {
+  const r = b.rounds.at(-1);
+  if (r.closed || !r.endsAt || now < r.endsAt) return false;
+  const positive = ranking(r).list.filter((x) => x.n > 0);
+  const cut = positive[2]?.n ?? 0;
+  const safe = positive.filter((x) => x.n > cut).map((x) => x.i);
+  const tied = positive.filter((x) => x.n === cut).map((x) => x.i);
+  if (safe.length + tied.length > 3)
+    r.draw = { safe, tied, need: 3 - safe.length };
+  else if (positive.length) r.best = safe.concat(tied);
+  else r.empty = true;
+  r.closed = true;
+  b.version++;
+  return true;
 }
