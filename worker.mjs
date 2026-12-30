@@ -1,3 +1,4 @@
+const deadline = Date.parse("2027-01-07T07:30:00+08:00");
 import { seats, check } from "./public/model.mjs";
 import { init, blank, act, project, settle } from "./engine.mjs";
 const reply = (body, status = 200) =>
@@ -63,8 +64,9 @@ export class ClassBook {
     if (!this.scheduled) {
       const b = this.get("meta") || init(),
         r = b.rounds.at(-1);
-      if (!r.endsAt) {
-        r.endsAt = Date.now() + 7 * 86400000;
+      if (!r.closed && r.endsAt !== deadline) {
+        r.endsAt = deadline;
+        if (b.version) b.version++;
         this.put("meta", b);
       }
       if (!r.closed && r.endsAt > Date.now()) await storage.setAlarm(r.endsAt);

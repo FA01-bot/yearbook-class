@@ -3,8 +3,8 @@ import { settle, init } from "./engine.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-test("seven days, restart, auto close and late votes", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: 1000000 });
+test("extend existing deadline, restart, auto close and late votes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 30, 23, 30) });
   const db = new DatabaseSync(":memory:");
   let alarm;
   const ctx = {
@@ -24,7 +24,10 @@ test("seven days, restart, auto close and late votes", async (t) => {
   let book = new ClassBook(ctx);
   const home = async () =>
     (await book.fetch(new Request("https://test/api/home"))).json();
-  const end = Date.now() + 604800000;
+  const end = Date.UTC(2027, 0, 6, 23, 30);
+  const existing = init();
+  existing.rounds[0].endsAt = 1799243898754;
+  book.put("meta", existing);
   assert.equal((await home()).endsAt, end);
   assert.equal(alarm, end);
   const post = async (seat, type, rev, data) =>
