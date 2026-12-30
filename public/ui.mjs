@@ -6,9 +6,7 @@ let s,
   b,
   r,
   at,
-  review = false,
   pin = null,
-  filter = 4,
   chosen = new Set(),
   busy = false,
   queue = [],
@@ -43,6 +41,7 @@ const label = { yes: "喜歡", no: "淘汰", later: "稍後再看" };
 const key = () => "class1:" + s;
 const current = () => b.rounds.at(-1);
 function status(t) {
+  if (trial()) t = "測試中 · 不計票";
   $("status").textContent = t + (last ? " · " + last : "");
 }
 let lobby,
@@ -76,8 +75,8 @@ function deadline(t) {
     (t.closed ? "已截止" : "截止") +
     "</b><br>" +
     (t.closed
-      ? "只計入截止前已固定的選票。"
-      : "只投一輪，按喜歡票數取前三名。第三名同票並列討論。<br>選完請按「固定選票」，逾時未固定視同棄權。") +
+      ? "已計入截止時選完全部版型的選票。"
+      : "只投一輪，按喜歡票數取前三名。第三名同票並列討論。<br>215 張都選完，截止時自動計票。若還有未投或稍後再看，整份選票不計入。想提前看排名，可先固定選票。") +
     "</p>"
   );
 }
@@ -121,13 +120,10 @@ function home() {
             btn("lookup", "查看結果") +
             "</div></details>"
           : "")) +
+    '<button class="try" data-key="demo"><svg width="30" height="30" viewBox="0 0 26 26" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3v7L3.7 20a2 2 0 0 0 1.8 3h15a2 2 0 0 0 1.8-3L16 10V3Z"/><path fill="#efb549" d="M8 14q4 2 10 0l4 6a2 2 0 0 1-1.5 3h-15a2 2 0 0 1-1.8-3Z"/><path d="M8 3h10M21 5v4m-2-2h4"/></svg><span><b>測試座號</b><small>自由試玩，不計票。選完自動重來。</small></span><span>›</span></button>' +
     lobby.history
       .map((t, i) =>
-        btn(
-          "history:" + i,
-          "第 " + (i + 1) + " 輪 · " + title[t.mode] + "結果",
-          t.best ? "primary" : "",
-        ),
+        btn("history:" + i, "全班票選結果", t.best ? "primary" : ""),
       )
       .join("") +
     "</section>";
@@ -212,9 +208,7 @@ function download(data, name) {
 function reset() {
   view = "";
   at = null;
-  review = false;
   pin = null;
-  filter = 4;
   historyIndex = -1;
   scope = "all";
   chosen = new Set();
@@ -237,7 +231,7 @@ function persist(snapshot, pending) {
 }
 async function sync() {
   let drain = false;
-  if (!s || busy) return;
+  if (!s || busy || trial()) return;
   busy = true;
   const action = queue[0];
   if (action) status("同步中");
@@ -269,6 +263,10 @@ async function sync() {
     );
     if (!res.ok && res.status !== 409) throw Error();
     const next = await res.json();
+    if (next.closed) {
+      location.reload();
+      return;
+    }
     if (
       !next.blocked &&
       (next.rounds.length !== lobby.round ||
@@ -279,6 +277,9 @@ async function sync() {
       return;
     }
     if (next.blocked) {
+      hideAlbum();
+      musicActive(false);
+      document.querySelector("dialog").close();
       queue = [];
       localStorage.removeItem(cacheKey());
       historyOnly = true;
@@ -338,9 +339,10 @@ async function sync() {
       b.rounds.at(-1).rev[s] !== next.rounds.at(-1).rev[s]
     ) {
       at = null;
-      review = false;
       pin = null;
     }
+    if (!action && b && next.rounds.at(-1).rev[s] !== b.rounds.at(-1).rev[s])
+      hideAlbum();
     const changed = !b || b.version !== next.version;
     if (
       b &&
@@ -350,6 +352,7 @@ async function sync() {
       document.querySelector("dialog").close();
     }
     if (res.status === 409) {
+      hideAlbum();
       view = "";
       msg("進度已在別處變更，未同步選票未套用。請核對後重投。");
       reset();
@@ -409,6 +412,10 @@ function send(type, args) {
     id: crypto.randomUUID(),
     ...args,
   };
+  if (trial()) {
+    demoVote(a);
+    return true;
+  }
   const projected = type === "vote" ? apply(structuredClone(b), a) : b;
   const pending = [...queue, a];
   try {
@@ -419,13 +426,13 @@ function send(type, args) {
   queue = pending;
   if (type === "vote") {
     b = projected;
-    review = false;
-    at = a.value === "back" ? a.i : null;
-    scope = "all";
+    at = a.value === "back" ? a.i : a.edit && at !== a.i ? at : null;
+    if (!a.edit) scope = "all";
     render();
   }
   status(navigator.onLine ? "同步中" : "離線待同步");
   sync();
+  return true;
 }
 function retryImages() {
   for (const image of document.images)
@@ -487,48 +494,378 @@ function card(i, details, select = true) {
     "</article>"
   );
 }
+
+// Trial ballots never enter the outbox or the official seat namespace.
+function trial() {
+  return s === "demo";
+}
+let restartTimer;
+async function startDemo() {
+  if (s && !trial()) return;
+  clearTimeout(restartTimer);
+  s = "demo";
+  reset();
+  hideAlbum();
+  msg("");
+  status("測試中 · 不計票");
+  if (!names) {
+    app.textContent = "正在準備測試版型…";
+    try {
+      const res = await fetch("media/names.json", {
+        signal: AbortSignal.timeout(12000),
+      });
+      const list = await res.json();
+      if (!res.ok || list.length !== 215) throw Error();
+      names = list;
+    } catch {
+      app.innerHTML = btn("demo", "重新載入") + btn("reload", "回首頁");
+      return;
+    }
+  }
+  const pool = Array.from({ length: 215 }, (_, i) => i);
+  for (let j = pool.length - 1; j > 0; j--) {
+    const k = Math.floor(Math.random() * (j + 1));
+    [pool[j], pool[k]] = [pool[k], pool[j]];
+  }
+  b = {
+    rounds: [
+      {
+        pool,
+        mode: "pick",
+        selected: [],
+        rev: { demo: 0 },
+        votes: { demo: {} },
+        trail: { demo: [] },
+        resume: {},
+      },
+    ],
+    version: 0,
+    epoch: 1,
+  };
+  render();
+  scrollTo(0, 0);
+}
+function demoVote(a) {
+  if (a.type !== "vote" || r.closed) return;
+  apply(b, a);
+  at = a.value === "back" ? a.i : a.edit && at !== a.i ? at : null;
+  if (count(r, s) === r.pool.length) {
+    r.closed = true;
+    hideAlbum();
+    musicActive(false);
+    app.innerHTML =
+      '<section role="status"><h2>測試完成！</h2><p>不會計票，正在重新洗牌…</p>' +
+      btn("reload", "回首頁") +
+      "</section>";
+    restartTimer = setTimeout(startDemo, 1500);
+  } else render();
+}
+
+// One decoded track per page, with a continuous sample loop.
+let musicPending = false;
+let ctx,
+  track,
+  gain,
+  loading,
+  musicWanted = false,
+  musicHere = false,
+  musicFailed = false;
+try {
+  musicWanted = localStorage.getItem("class-music") === "on";
+} catch {}
+function musicLabel() {
+  const button = $("music");
+  if (!button) return;
+  const on = Boolean(
+    musicWanted &&
+    musicHere &&
+    !document.hidden &&
+    (musicPending || (track && ctx.state === "running")),
+  );
+  button.textContent = musicFailed ? "重試音樂" : on ? "♫ 靜音" : "♪ 開音樂";
+  button.setAttribute("aria-pressed", String(on));
+  button.setAttribute("aria-label", on ? "關閉背景音樂" : "開啟背景音樂");
+}
+async function runMusic() {
+  if (!musicHere || !musicWanted || document.hidden) return;
+  try {
+    ctx ??= new AudioContext();
+    if (ctx.state !== "running") await ctx.resume();
+    if (!musicHere || !musicWanted || document.hidden) return;
+    if (!track) {
+      musicPending = true;
+      musicLabel();
+      loading ??= fetch("After-School-Loop.mp3", {
+        signal: AbortSignal.timeout(30000),
+      })
+        .then((res) => {
+          if (!res.ok) throw Error();
+          return res.arrayBuffer();
+        })
+        .then((buf) => ctx.decodeAudioData(buf));
+      const audio = await loading;
+      if (!track && musicHere && musicWanted && !document.hidden) {
+        const src = ctx.createBufferSource();
+        src.buffer = audio;
+        src.loop = true;
+        src.loopEnd = Math.min(audio.duration, 3600090 / 48000);
+        gain = ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(gain).connect(ctx.destination);
+        src.start();
+        track = src;
+      }
+    }
+    if (track && musicHere && musicWanted && !document.hidden) {
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.23, ctx.currentTime + 0.35);
+    }
+    musicFailed = false;
+  } catch {
+    loading = null;
+    musicFailed = musicWanted;
+  }
+  musicPending = false;
+  musicLabel();
+}
+function pauseMusic() {
+  if (ctx) {
+    if (gain) {
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.value = 0;
+    }
+    ctx.suspend().catch(() => {});
+  }
+  musicLabel();
+}
+function musicActive(active) {
+  if (active !== musicHere) {
+    musicHere = active;
+    if (active) runMusic();
+    else pauseMusic();
+  }
+  musicLabel();
+}
+function toggleMusic() {
+  musicWanted = $("music").getAttribute("aria-pressed") !== "true";
+  musicFailed = false;
+  try {
+    localStorage.setItem("class-music", musicWanted ? "on" : "off");
+  } catch {}
+  if (musicWanted) runMusic();
+  else pauseMusic();
+}
+document.addEventListener("visibilitychange", () =>
+  document.hidden ? pauseMusic() : runMusic(),
+);
+addEventListener("pagehide", pauseMusic);
+addEventListener("pageshow", (e) => {
+  if (e.persisted) runMusic();
+});
+
+// Keep the thumbnail list mounted while inspecting an image.
+const album = document.createElement("dialog"),
+  editor = document.createElement("dialog");
+album.id = "album";
+editor.id = "editor";
+album.setAttribute("aria-label", "我的選票");
+editor.setAttribute("aria-label", "查看與改票");
+document.body.append(album, editor);
+const categories = { all: "全部", none: "未投票", ...label };
+let editing = null,
+  albumRevision = -1,
+  undo = null,
+  undoTimer;
+function hideAlbum() {
+  editor.close();
+  album.close();
+  editing = null;
+  undo = null;
+  clearTimeout(undoTimer);
+}
 function gallery() {
-  const row = r.votes[s],
-    list = r.pool.filter(
-      (i) => scope === "all" || (row[i] || "none") === scope,
-    );
-  return (
-    '<details id="finder" ' +
-    (scope !== "all" || $("finder")?.open ? "open" : "") +
-    '><summary>找圖與改票</summary><small>先選分類，再選版型。重新投票才會改變原本的選擇。</small><div class="row"><select id="scope" aria-label="我的投票分類">' +
-    Object.entries({ all: "全部", none: "未投票", ...label })
-      .map(
-        ([k, l]) =>
-          '<option value="' +
-          k +
-          '" ' +
-          (scope === k ? "selected" : "") +
-          ">" +
-          l +
-          "</option>",
-      )
-      .join("") +
-    '</select><select id="jump" aria-label="選擇版型" ' +
-    (list.length ? "" : "disabled") +
-    '><option value="">' +
-    (list.length ? "選擇版型 · " : "此分類目前有 ") +
-    list.length +
-    " 張</option>" +
-    list
-      .map((i) => '<option value="' + i + '">' + escape(names[i]) + "</option>")
-      .join("") +
-    "</select></div></details>"
+  return '<button id="openAlbum" data-key="album"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="2" width="6" height="6" rx="1"/><rect x="12" y="2" width="6" height="6" rx="1"/><rect x="2" y="12" width="6" height="6" rx="1"/><rect x="12" y="12" width="6" height="6" rx="1"/></svg>我的選票<span>查看與改票　›</span></button>';
+}
+function albumItems() {
+  return r.pool.filter(
+    (i) => scope === "all" || (r.votes[s][i] || "none") === scope,
   );
 }
+function albumPaint(keep = true) {
+  const y = keep ? album.scrollTop : 0;
+  albumRevision = r.rev[s];
+  const items = albumItems();
+  const state = (i) => r.votes[s][i] || "none";
+  album.innerHTML =
+    '<div class="albumHead"><div class="line"><h2>我的選票</h2>' +
+    btn("leave", "返回投票 →") +
+    "</div><small>" +
+    (trial() ? "測試中 · 不計票" : s + " 號") +
+    "　" +
+    count(r, s) +
+    " / " +
+    r.pool.length +
+    '　·　點圖放大或改票</small><div class="tabs">' +
+    Object.entries(categories)
+      .map(([id, name]) =>
+        btn(
+          "tab:" + id,
+          name +
+            "<b>" +
+            (id === "all"
+              ? r.pool.length
+              : r.pool.filter((i) => state(i) === id).length) +
+            "</b>",
+          id === scope ? "on" : "",
+        ),
+      )
+      .join("") +
+    '</div></div><div class="wall">' +
+    (items
+      .map(
+        (i) =>
+          '<button class="tile" data-key="edit:' +
+          i +
+          '">' +
+          img(i) +
+          '<span class="line"><b>' +
+          escape(names[i]) +
+          '</b><small class="' +
+          state(i) +
+          '">' +
+          (state(i) === "yes" ? "♥ " : "") +
+          categories[state(i)] +
+          "</small></span></button>",
+      )
+      .join("") || "<p>這個分類目前沒有版型。</p>") +
+    '</div><div id="feedback" role="status"></div>';
+  album.scrollTop = y;
+}
+function showAlbum() {
+  if (!r || r.closed || r.locked || queue.some((a) => a.type === "lock"))
+    return;
+  scope = "all";
+  album.showModal();
+  albumPaint(false);
+}
+function showEditor(i) {
+  editing = i;
+  const v = r.votes[s][i] || "none";
+  editor.innerHTML =
+    '<div class="line"><b>' +
+    escape(names[i]) +
+    "</b>" +
+    btn("dismiss", "關閉 ×") +
+    '</div><button class="enlarge" data-key="full">' +
+    img(i, "p") +
+    '</button><div class="line">' +
+    btn("prev", "上一張") +
+    "<small>點圖看原圖</small>" +
+    btn("next", "下一張") +
+    '</div><div class="line"><b>修改這一票</b><small>目前 · ' +
+    categories[v] +
+    '</small></div><div class="trio">' +
+    ["no", "later", "yes"]
+      .map((x) =>
+        btn(
+          "change:" + x,
+          (v === x ? "✓ " : "") + label[x],
+          v === x ? "on" : "",
+        ),
+      )
+      .join("") +
+    "</div>";
+  if (!editor.open) editor.showModal();
+}
+function amend(i, value, restore = false) {
+  const old = r.votes[s][i],
+    rev = r.rev[s];
+  editor.close();
+  if (old === value) return;
+  if (!send("vote", { i, value, edit: true })) {
+    if (album.open)
+      $("feedback").textContent = "修改未儲存，請返回投票頁檢查同步。";
+    return;
+  }
+  if (!album.open) return;
+  clearTimeout(undoTimer);
+  undo = old && !restore ? { i, value: old, rev: rev + 1 } : null;
+  $("feedback").innerHTML =
+    escape(names[i]) +
+    " 已改為「" +
+    label[value] +
+    "」" +
+    (undo ? btn("undo", "復原") : "");
+  undoTimer = setTimeout(() => {
+    undo = null;
+    $("feedback")?.replaceChildren();
+  }, 4500);
+}
+album.onclick = (e) => {
+  const key = e.target.closest("button")?.dataset.key;
+  if (!key) return;
+  const [k, v] = key.split(":");
+  if (k === "leave") hideAlbum();
+  if (k === "tab") {
+    scope = v;
+    albumPaint(false);
+  }
+  if (k === "edit") showEditor(Number(v));
+  if (k === "undo" && undo?.rev === r.rev[s]) amend(undo.i, undo.value, true);
+};
+editor.onclick = (e) => {
+  const key = e.target.closest("button")?.dataset.key;
+  if (!key) return;
+  const [k, v] = key.split(":");
+  if (k === "dismiss") editor.close();
+  if (k === "full") zoom([editing]);
+  if (k === "change") amend(editing, v);
+  if (k === "prev" || k === "next") {
+    const items = albumItems();
+    showEditor(
+      items[
+        (items.indexOf(editing) + (k === "prev" ? -1 : 1) + items.length) %
+          items.length
+      ],
+    );
+  }
+};
+
 const icon = (d) =>
   '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + d + '"/></svg>';
+let upcoming = new Map();
+app.addEventListener(
+  "load",
+  ({ target }) => {
+    if (!r || target !== $("stage")?.lastElementChild || !target.naturalWidth)
+      return;
+    const votes = r.votes[s],
+      limit = navigator.connection?.saveData ? 0 : 2;
+    const ahead = r.pool
+      .filter((i) => !votes[i])
+      .concat(r.pool.filter((i) => votes[i] === "later"))
+      .filter((i) => i !== at)
+      .slice(0, limit);
+    const next = new Map();
+    for (const i of ahead) {
+      let photo = upcoming.get(i);
+      if (!photo || (photo.complete && !photo.naturalWidth)) {
+        photo = new Image();
+        photo.fetchPriority = "low";
+        photo.src = url(i);
+      }
+      next.set(i, photo);
+    }
+    upcoming = next;
+  },
+  true,
+);
 function viewer() {
   at = candidate();
   const row = r.votes[s],
     later = r.pool.filter((i) => row[i] === "later"),
     blank = r.pool.filter((i) => !row[i]);
-  for (const next of [...blank, ...later].filter((i) => i !== at).slice(0, 5))
-    new Image().src = url(next);
   return (
     '<section class="viewer">' +
     gallery() +
@@ -567,11 +904,8 @@ function viewer() {
         (pin === null ? "固定比較" : "解除固定"),
       pin === null ? "" : "on",
     ) +
-    (review ? btn("return", "結束檢查") : "") +
     "</div><small>" +
-    (pin !== null
-      ? "固定比較中，請投新圖。點圖放大"
-      : "左滑淘汰　·　右滑喜歡　·　點圖放大") +
+    "點圖放大" +
     "</small>" +
     (later.length === 1 && !blank.length
       ? "<p>只剩這一張，請選喜歡或淘汰才能完成。</p>"
@@ -598,10 +932,11 @@ function results(t) {
       ? "最後入選的 " + best.length + " 張"
       : t.closed
         ? title[t.mode] + "結果"
-        : "目前統計 · 尚未定案") +
+        : "全班即時排名 · 尚未定案") +
     "</h2><p>已計入 " +
     (t.finished ?? t.lockedSeats.length) +
-    " 份固定選票。" +
+    " 份選票。" +
+    (t.autoCount ? "其中 " + t.autoCount + " 份於截止時自動計入。" : "") +
     (t.draw
       ? "入選名額遇到同票，並列顯示，由班上討論決定。"
       : t.closed
@@ -657,7 +992,6 @@ function render() {
     index = historyIndex < 0 ? b.rounds.length : historyIndex + 1;
   if (view !== index + p) {
     view = index + p;
-    review = false;
     at = null;
     scope = "all";
     pin = null;
@@ -666,29 +1000,32 @@ function render() {
   const pick = r.mode === "pick",
     n = pick ? count(r, s) : chosen.size,
     total = pick ? r.pool.length : r.need;
+  let body;
+  const active = pick && !r.closed && !r.locked && p !== "ready";
   const header =
-    '<div class="row round"><h2>第 ' +
-    index +
-    " 輪 · " +
-    title[r.mode] +
+    '<div class="row round"><h2>' +
+    (trial() ? "測試中" : title[r.mode]) +
     "</h2>" +
+    (active ? '<button id="music" data-key="music">♪ 開音樂</button>' : "") +
     btn("reload", "回首頁") +
     "</div>";
   const progress =
     '<div class="row counts"><b>' +
-    s +
-    " 號　" +
+    (trial() ? "不計票" : s + " 號") +
+    "　" +
     n +
     " / " +
     total +
-    '</b><span id="classCount">全班已固定 ' +
-    r.finished +
-    ' / 32</span></div><progress value="' +
+    "</b>" +
+    (trial()
+      ? btn("demo", "重新開始")
+      : '<span id="classCount">全班已固定 ' + r.finished + " / 32</span>") +
+    '</div><progress value="' +
     n +
     '" max="' +
     total +
     '"></progress>';
-  let body;
+  if (r.closed || r.locked) hideAlbum();
   if (r.closed || r.locked) {
     body =
       (r.locked && !r.closed
@@ -696,17 +1033,21 @@ function render() {
           s +
           "-" +
           access +
-          "</strong><p>請勿分享。新一輪開始後，請回首頁重新選座號。</p><button data-key=forget>共用裝置 · 清除此機查閱紀錄</button></section>"
+          "</strong><p>請勿分享查閱碼。固定後不能改票。</p><button data-key=forget>共用裝置 · 清除此機查閱紀錄</button></section>"
         : "") + results(r);
-  } else if (review || p === "voting" || p === "later") body = viewer();
+  } else if (p === "voting" || p === "later") body = viewer();
   else if (p === "ready") {
     const likes = r.pool.filter((i) => r.votes[s][i] === "yes");
     body =
-      "<section><h2>已選完，請確認選票</h2><p>喜歡 " +
+      "<section class=complete><h2>✓ 215 張都選完了！</h2><p>喜歡 " +
       likes.length +
       " 張，淘汰 " +
       (total - likes.length) +
-      ' 張。固定後不能自行修改，才會計入全班統計。</p><div class="row">' +
+      " 張。</p>" +
+      (queue.length
+        ? "<p>還有選票未同步，請等到顯示「已儲存」再離開。</p>"
+        : "<p>可以直接離開。只要維持全部選完，1/7（四）早上 7:30 就會自動計票。</p>") +
+      '<p>想先看全班排名？固定選票後就能查看，<b>固定後無法再改票。</b></p><div class="row">' +
       btn("review", "檢查與改票") +
       btn(
         "lock",
@@ -714,7 +1055,7 @@ function render() {
         "primary",
         !!queue.length,
       ) +
-      '</div><div class="grid">' +
+      '</div><h3>我喜歡的版型</h3><div class="grid">' +
       likes.map((i) => card(i, "喜歡", false)).join("") +
       "</div></section>";
   } else {
@@ -735,13 +1076,17 @@ function render() {
   app.innerHTML =
     header +
     progress +
-    deadline(r) +
+    (active && !trial()
+      ? '<small class="cutoff">1/7（四）早上 7:30 截止，選完 215 張將自動計票。</small>'
+      : "") +
     body +
     b.rounds
       .slice(0, -1)
       .map((_, i) => btn("archive:" + i, "第 " + (i + 1) + " 輪結果"))
       .join("") +
     (historyIndex >= 0 ? btn("live", "返回投票") : "");
+  musicActive(active);
+  if (album.open && albumRevision !== r.rev[s]) albumPaint();
 }
 
 function vote(value, offset = null) {
@@ -774,6 +1119,9 @@ app.onclick = async (e) => {
   const [k, v] = action.split(":"),
     i = Number(v);
 
+  if (k === "demo") return startDemo();
+  if (k === "album" || k === "review") return showAlbum();
+  if (k === "music") return toggleMusic();
   if (k === "forget") {
     if (confirm("已保存查閱碼？此裝置將移除這個座號的查閱紀錄。")) {
       localStorage.removeItem(receiptKey(b.rounds.length, s));
@@ -856,15 +1204,6 @@ app.onclick = async (e) => {
   if (["no", "later", "yes", "back"].includes(k)) return vote(k);
   if (queue.length) return msg("正在同步上一筆，請稍候。");
   if (k === "pin") pin = pin === null ? at : null;
-  if (k === "review") {
-    review = true;
-    at = r.trail[s].at(-1);
-  }
-  if (k === "return") {
-    review = false;
-    pin = null;
-  }
-
   if (k === "toggle") {
     if (!chosen.has(i) && chosen.size >= r.need)
       return msg("請先取消一張再替換。");
@@ -898,21 +1237,11 @@ app.onclick = async (e) => {
   }
   render();
 };
-app.onchange = (e) => {
-  if (!b || e.target.id === "code") return;
-  if (e.target.id === "scope") scope = e.target.value;
-  if (e.target.id === "jump" && e.target.value !== "") {
-    at = Number(e.target.value);
-    scope = "all";
-    $("finder").open = false;
-  }
-  render();
-};
 document.onkeydown = (e) => {
   if (
     e.repeat ||
     e.target.matches("select,input") ||
-    document.querySelector("dialog").open ||
+    document.querySelector("dialog[open]") ||
     e.ctrlKey ||
     e.altKey ||
     e.metaKey

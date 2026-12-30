@@ -40,7 +40,7 @@ export function mark(r, a) {
   } else {
     r.votes[s][i] = value;
     r.trail[s] = q.filter((j) => j !== i).concat(i);
-    delete r.resume[s];
+    if (!a.edit || r.resume[s] === i) delete r.resume[s];
   }
 }
 export function apply(b, a) {

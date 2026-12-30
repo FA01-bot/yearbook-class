@@ -327,12 +327,6 @@ progress::-webkit-progress-value {
   margin: 13px auto;
   overflow: clip;
 }
-#finder summary {
-  width: fit-content;
-}
-#finder[open] {
-  padding-bottom: 8px;
-}
 #stage,
 #large,
 .grid,
@@ -800,23 +794,6 @@ body {
     padding: 0 5px 14px;
     border-radius: 21px;
   }
-  .viewer #finder {
-    padding: 0 10px;
-  }
-  .viewer #finder summary {
-    display: list-item;
-    min-height: 44px;
-    padding: 11px 0;
-  }
-  .viewer #finder .row {
-    gap: 6px;
-  }
-  .viewer #finder select {
-    font-size: 16px;
-  }
-  .viewer #finder #scope {
-    flex: 0.7;
-  }
   .viewer #stage img {
     height: clamp(
       175px,
@@ -1079,18 +1056,6 @@ body {
     font-size: 12px;
     gap: 5px;
   }
-  .viewer #finder summary {
-    min-height: 30px;
-    padding: 4px;
-    font-size: 13px;
-  }
-  .viewer #finder[open] {
-    grid-column: 1/-1;
-    grid-row: 1;
-  }
-  .viewer:has(#finder[open]) #stage {
-    grid-row: 2/6;
-  }
   .viewer #choices {
     display: flex;
     flex-direction: column;
@@ -1172,5 +1137,287 @@ body {
   section:has(> nav) h2,
   .results h2 {
     margin-bottom: 6px;
+  }
+}
+
+/* Ballot overview and practice */
+.hero > button.try {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  background: var(--sand);
+  border: 1px solid var(--gold);
+  border-bottom-width: 3px;
+  border-radius: 16px;
+  margin: 18px 0 8px;
+  padding: 13px 14px;
+  color: var(--gold);
+}
+.try b {
+  font-size: 17px;
+  display: block;
+  letter-spacing: 0.03em;
+}
+.try small {
+  color: inherit;
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.try span:last-child {
+  margin-left: auto;
+  font-size: 23px;
+}
+.hero > p {
+  font-size: 14px;
+  color: var(--sub);
+}
+#music {
+  margin-left: auto;
+  min-height: 40px;
+  color: var(--accent);
+  padding: 4px 10px;
+}
+#music[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+@media (prefers-color-scheme: dark) {
+  #music {
+    color: var(--ink);
+  }
+}
+.cutoff {
+  display: block;
+  margin: 4px 0 10px;
+  color: var(--sub);
+}
+button[data-key="demo"]:not(.try) {
+  font-size: 14px;
+  min-height: 38px;
+  padding: 5px 12px;
+}
+#openAlbum {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  background: var(--pale);
+  color: var(--ink);
+  border-radius: 12px;
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 15px;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+#openAlbum span {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 500;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+#album,
+#editor {
+  padding: 0 16px 16px;
+  width: min(96vw, 1000px);
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+  overflow: auto;
+}
+#album {
+  height: min(94dvh, 1000px);
+  scrollbar-gutter: stable;
+}
+.albumHead {
+  background: var(--sheet);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 14px 0 10px;
+}
+#album h2 {
+  margin: 0;
+  font-size: 22px;
+}
+#album .line,
+#editor .line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+.albumHead button,
+#editor .line button {
+  font-size: 14px;
+  padding: 6px 10px;
+  min-height: 40px;
+}
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) 1.35fr;
+  gap: 5px;
+  margin-top: 12px;
+}
+.tabs button {
+  display: flex;
+  padding: 6px 0;
+  line-height: 1.45;
+  font-size: 14px;
+}
+.tabs b {
+  font-size: 18px;
+}
+.wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  gap: 12px;
+  padding-bottom: 40px;
+}
+.wall .tile {
+  padding: 5px;
+  display: block;
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  text-align: left;
+  min-width: 0;
+}
+.tile img,
+.enlarge img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.414;
+  object-fit: contain;
+  background: white;
+  border-radius: 9px;
+}
+.tile .line {
+  padding: 7px 4px 3px;
+  font-size: 13px;
+}
+.tile b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tile small {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tile .yes {
+  color: var(--red);
+}
+.tile .later {
+  color: var(--gold);
+}
+#editor {
+  max-width: 700px;
+  padding: 13px;
+}
+#editor .line {
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+#editor .line button {
+  flex-shrink: 0;
+}
+#editor .enlarge {
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+#editor .enlarge img {
+  height: auto;
+  max-height: 52dvh;
+}
+#editor .trio {
+  grid-template-columns: 1fr 1.25fr 1fr;
+  gap: 6px;
+}
+#editor .trio button {
+  padding: 6px 0;
+  font-size: 15px;
+}
+#feedback:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  border-radius: 14px;
+  background: #143f38;
+  color: white;
+  box-shadow: var(--shadow);
+  padding: 9px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#feedback button {
+  background: none;
+  border: none;
+  color: #ffdf92;
+  padding: 3px;
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  #album {
+    padding: 0 12px 10px;
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    max-width: 100%;
+    border-radius: 0;
+  }
+  .wall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tabs button {
+    display: grid;
+    gap: 0;
+    font-size: 13px;
+  }
+  #album h2 {
+    font-size: 20px;
+  }
+  .round {
+    gap: 5px;
+  }
+  .round h2 {
+    font-size: 17px;
+  }
+  .cutoff {
+    font-size: 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  .cutoff {
+    display: none;
+  }
+  #openAlbum span {
+    display: none;
+  }
+  #openAlbum {
+    margin: 0;
+  }
+  .round {
+    gap: 4px;
+  }
+  .round h2 {
+    font-size: 14px;
+  }
+  #music {
+    font-size: 12px;
+    padding: 3px;
+  }
+  #editor .enlarge img {
+    max-height: 40dvh;
   }
 }
