@@ -51,12 +51,36 @@ let lobby,
   previous = "",
   historyOnly = false;
 const title = {
-  pick: "初選",
+  pick: "全班票選",
   short: "複選",
   final: "決選",
   runoff: "同票加選",
 };
 const receiptKey = (number, seat) => "receipt:" + number + ":" + seat;
+function deadline(t) {
+  if (!t.endsAt) return "";
+  const date = new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei",
+    month: "numeric",
+    day: "numeric",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(t.endsAt);
+  return (
+    "<p><b>" +
+    date +
+    "（台灣時間）" +
+    (t.closed ? "已截止" : "截止") +
+    "</b><br>" +
+    (t.closed
+      ? "只計入截止前已固定的選票。"
+      : "只投一輪，按喜歡票數取前三名。第三名同票並列討論。<br>選完請按「固定選票」，逾時未固定視同棄權。") +
+    "</p>"
+  );
+}
 function home() {
   const lastSeat = localStorage.getItem("class-last");
   const available = seats.filter(
@@ -71,10 +95,11 @@ function home() {
     " 輪 · " +
     title[lobby.mode] +
     "</small><h1>" +
-    (lobby.closed ? "全班投票完成" : "選擇你的座號") +
+    (lobby.closed ? "投票已截止" : "選擇你的座號") +
     "</h1><p>已固定選票　<b>" +
     lobby.locked.length +
     " / 32</b> 人</p></div>" +
+    deadline(lobby) +
     (lobby.closed
       ? ""
       : mine
@@ -118,7 +143,10 @@ async function refreshHome() {
     if (!res.ok) throw Error();
     const info = await res.json();
     if (s || historyOnly) return;
-    if (JSON.stringify(info) !== JSON.stringify(lobby) && !$("lookup")?.open) {
+    if (
+      JSON.stringify(info) !== JSON.stringify(lobby) &&
+      (info.closed || !$("lookup")?.open)
+    ) {
       lobby = info;
       localStorage.setItem("lobby", JSON.stringify(info));
       home();
@@ -241,7 +269,11 @@ async function sync() {
     );
     if (!res.ok && res.status !== 409) throw Error();
     const next = await res.json();
-    if (!next.blocked && next.rounds.length !== lobby.round) {
+    if (
+      !next.blocked &&
+      (next.rounds.length !== lobby.round ||
+        (next.rounds.at(-1).closed && !lobby.closed))
+    ) {
       localStorage.removeItem(cacheKey());
       location.reload();
       return;
@@ -549,6 +581,12 @@ function viewer() {
 }
 let view = "";
 function results(t) {
+  if (t.empty)
+    return (
+      "<section><h2>沒有入選版型</h2><p>已固定 " +
+      (t.finished ?? t.lockedSeats.length) +
+      " 份選票，沒有版型獲得喜歡票。</p></section>"
+    );
   const { list, best } = ranking(t);
   const ranks = new Map();
   list.forEach(({ n }, i) => {
@@ -557,7 +595,7 @@ function results(t) {
   return (
     '<section class="results"><h2>' +
     (best
-      ? "最後入選的 3 張"
+      ? "最後入選的 " + best.length + " 張"
       : t.closed
         ? title[t.mode] + "結果"
         : "目前統計 · 尚未定案") +
@@ -565,7 +603,7 @@ function results(t) {
     (t.finished ?? t.lockedSeats.length) +
     " 份固定選票。" +
     (t.draw
-      ? "加選後仍同票，等待班級確認。"
+      ? "入選名額遇到同票，並列顯示，由班上討論決定。"
       : t.closed
         ? ""
         : "其他人固定後，排名會自動更新。") +
@@ -664,7 +702,7 @@ function render() {
   else if (p === "ready") {
     const likes = r.pool.filter((i) => r.votes[s][i] === "yes");
     body =
-      "<section><h2>初選已完成，請確認選票</h2><p>喜歡 " +
+      "<section><h2>已選完，請確認選票</h2><p>喜歡 " +
       likes.length +
       " 張，淘汰 " +
       (total - likes.length) +
@@ -697,6 +735,7 @@ function render() {
   app.innerHTML =
     header +
     progress +
+    deadline(r) +
     body +
     b.rounds
       .slice(0, -1)
