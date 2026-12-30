@@ -50,9 +50,15 @@ export class ClassBook {
       JSON.stringify(v),
     );
   }
+  closeIfDue(b) {
+    if (settle(b, Date.now(), (seat) => this.get(b.rounds.length + "-" + seat)))
+      this.put("meta", b);
+  }
   async alarm() {
-    const b = this.get("meta");
-    if (b && settle(b, Date.now())) this.put("meta", b);
+    this.ctx.storage.transactionSync(() => {
+      const b = this.get("meta");
+      if (b) this.closeIfDue(b);
+    });
   }
   async fetch(req) {
     const url = new URL(req.url),
@@ -76,7 +82,7 @@ export class ClassBook {
       const b = this.get("meta") || init(),
         n = b.rounds.length,
         r = b.rounds.at(-1);
-      if (settle(b, Date.now())) this.put("meta", b);
+      this.closeIfDue(b);
       const home = () => ({
         endsAt: r.endsAt,
         round: n,

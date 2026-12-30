@@ -45,13 +45,18 @@ test("extend existing deadline, restart, auto close and late votes", async (t) =
         }),
       }),
     );
-  for (const seat of ["1", "2"]) {
-    for (let i = 0; i < 215; i++)
+  for (const seat of ["1", "2", "3", "4"]) {
+    for (let i = 0; i < (seat === "4" ? 214 : 215); i++)
       assert.equal(
         (
           await post(seat, "vote", i, {
             i,
-            value: i < 3 || seat === "2" ? "yes" : "no",
+            value:
+              seat === "3" && i === 214
+                ? "later"
+                : i < 3 || (seat === "2" && i === 3)
+                  ? "yes"
+                  : "no",
           })
         ).status,
         200,
@@ -67,10 +72,13 @@ test("extend existing deadline, restart, auto close and late votes", async (t) =
   assert.equal((await post("2", "lock", 215, code)).status, 409);
   await book.alarm();
   const h = await home();
-  assert.deepEqual(h.locked, ["1"]);
+  assert.deepEqual(h.locked, ["1", "2"]);
+  assert.equal(h.history[0].autoCount, 1);
+  assert.equal(h.history[0].tally[0], 2);
+  assert.equal(book.get("1-3").votes["3"][214], "later");
   assert.equal(h.closed, true);
   assert.deepEqual(h.history[0].best, [0, 1, 2]);
-  assert.equal(h.history[0].tally[3], 0);
+  assert.equal(h.history[0].tally[3], 1);
   db.close();
 });
 test("ties and low turnout", () => {
@@ -87,4 +95,48 @@ test("ties and low turnout", () => {
     else if (n) assert.equal(r.best.length, n);
     else assert(r.empty);
   }
+});
+
+test("alarm first: old complete votes including all-no, no duplicate, no test seat", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 7) });
+  const b = init(),
+    r = b.rounds[0];
+  r.endsAt = Date.now();
+  const mock = Object.create(ClassBook.prototype);
+  const data = new Map([["meta", b]]);
+  let inside = false;
+  mock.ctx = {
+    storage: {
+      transactionSync: (f) => {
+        inside = true;
+        try {
+          return f();
+        } finally {
+          inside = false;
+        }
+      },
+    },
+  };
+  mock.get = (k) => {
+    assert(inside);
+    return structuredClone(data.get(k));
+  };
+  mock.put = (k, v) => {
+    assert(inside);
+    data.set(k, structuredClone(v));
+  };
+  for (const s of ["1", "2", "3", "33", "test"]) {
+    const votes = Object.fromEntries(
+      r.pool.map((i) => [i, s === "1" || i > 2 ? "no" : "yes"]),
+    );
+    if (s === "3") votes[0] = "invalid";
+    data.set("1-" + s, { votes: { [s]: votes } });
+  }
+  await mock.alarm();
+  await mock.alarm();
+  const result = data.get("meta").rounds[0];
+  assert.deepEqual(result.lockedSeats, ["1", "2"]);
+  assert.equal(result.autoCount, 2);
+  assert.equal(result.tally[0], 1);
+  assert.deepEqual(result.best, [0, 1, 2]);
 });

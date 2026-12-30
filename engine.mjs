@@ -95,6 +95,8 @@ export function act(b, row, a) {
 }
 export function project(b, s, row, receipt) {
   const last = b.rounds.at(-1);
+  if (last.closed && last.lockedSeats.includes(s) && !row.receipt)
+    return { blocked: true, closed: true, round: b.rounds.length };
   const locked = !!row.receipt;
   if (locked && receipt !== row.receipt)
     return { blocked: true, round: b.rounds.length };
@@ -117,9 +119,25 @@ export function project(b, s, row, receipt) {
   return { rounds, version: b.version, epoch: b.epoch };
 }
 
-export function settle(b, now) {
+export function settle(b, now, readSeat) {
   const r = b.rounds.at(-1);
   if (r.closed || !r.endsAt || now < r.endsAt) return false;
+  // Only read saved ballots inside the same transaction that closes the poll.
+  if (readSeat && r.mode === "pick") {
+    r.autoCount = 0;
+    for (const seat of seats) {
+      if (r.lockedSeats.includes(seat)) continue;
+      const votes = readSeat(seat)?.votes?.[seat];
+      if (
+        !votes ||
+        !r.pool.every((i) => votes[i] === "yes" || votes[i] === "no")
+      )
+        continue;
+      for (const i of r.pool) if (votes[i] === "yes") r.tally[i]++;
+      r.lockedSeats.push(seat);
+      r.autoCount++;
+    }
+  }
   const positive = ranking(r).list.filter((x) => x.n > 0);
   const cut = positive[2]?.n ?? 0;
   const safe = positive.filter((x) => x.n > cut).map((x) => x.i);
